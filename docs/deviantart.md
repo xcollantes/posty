@@ -25,13 +25,10 @@ that you own. The post's text becomes the description.
 
 ## 2. Copy the credentials
 
-Add the app's **client_id** and **client_secret** to `.env`, then restart with
-`docker compose up -d`:
-
-```
-DEVIANTART_CLIENT_ID=<client_id>
-DEVIANTART_CLIENT_SECRET=<client_secret>
-```
+In Posty, open **Accounts**, then **Add app credentials** in the DeviantArt
+card. Paste the app's **client_id** and **client_secret** and click
+**Save**. Posty asks for your passkey first. Credentials belong to the open
+workspace: repeat this in each workspace that uses DeviantArt.
 
 ## 3. Connect and test
 

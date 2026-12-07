@@ -79,13 +79,11 @@ connect.
 1. Copy the **configuration ID**. It's the `config_id` value in the Login URL
    from step 4.
 2. Under **App settings** → **Basic**, copy the **App ID** and **App secret**.
-3. Add them to `.env` and restart with `docker compose up -d`:
-
-   ```
-   INSTAGRAM_CLIENT_ID=<App ID>
-   INSTAGRAM_CLIENT_SECRET=<App secret>
-   INSTAGRAM_CONFIG_ID=<configuration ID>
-   ```
+3. In Posty, open **Accounts**, then **Add app credentials** in the
+   Instagram card. Paste the **App ID**, **App secret** and **Configuration
+   ID**, and click **Save**. Posty asks for your passkey first. Credentials
+   belong to the open workspace: repeat this in each workspace that uses
+   Instagram.
 
 ## 7. Connect and test
 
@@ -112,7 +110,8 @@ connect.
 
 ## Troubleshooting
 
-- **"Set INSTAGRAM_CONFIG_ID in .env"**: add the configuration ID (step 6).
+- **"Add the Instagram configuration ID"**: add it to the app credentials
+  (step 6).
 - **"Invalid platform app"**: this comes from the older Instagram Login. Rebuild
   Posty so it runs this version: `docker compose up -d --build`.
 - **"State mismatch"**: start from Posty's Accounts page, not the dashboard's
@@ -123,5 +122,5 @@ connect.
   product and edit the same configuration under **Configurations**.
 - **You can't connect**: accept the tester invite (step 5), and check that the
   account is Business or Creator (step 1).
-- **The post fails while Meta fetches the media**: check `GCS_BUCKET` and
-  the [media bucket](media-bucket.md) setup.
+- **The post fails while Meta fetches the media**: check the workspace's
+  [media bucket](media-bucket.md).

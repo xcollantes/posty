@@ -37,8 +37,11 @@ days](docs/images/calendar.png)
 - **Ideas board**: keep rough text and images in columns, then turn one into
   a post when it's ready.
 - **Workspaces**: run several companies from one install. Each gets its own
-  accounts, posts, ideas, media, tags, snippets and queue, with a switcher in
-  the header. Add them in **Settings**.
+  accounts, posts, ideas, media, tags, snippets, queue and network apps, with
+  a switcher in the header. Add them in **Settings**.
+- **Encrypted per workspace**: tokens and app keys are encrypted with a key
+  of the workspace's own, wrapped by a master key kept outside the database.
+  Changing app keys takes a fresh passkey check, and every change is logged.
 - **Post from Claude**: Claude Code can upload images, write and schedule
   posts and manage your ideas over MCP, even from your phone. See
   [Use from Claude](#use-from-claude-mcp).
@@ -60,7 +63,8 @@ You need a machine with Docker and a free [Tailscale](https://tailscale.com)
 account.
 
 > **Just trying it out?** Skip Tailscale. Run `cp .env.example .env`, set
-> `APP_URL=http://localhost:3000`, `APP_KEY` and `ADMIN_EMAIL`, then run
+> `APP_URL=http://localhost:3000` and `ADMIN_EMAIL`, create the master key
+> as in [step 2](#2-configure), then run
 > `docker compose -f compose.local.yml up -d --build` and
 > `docker compose -f compose.local.yml exec app node dist/scripts/signin-link.mjs you@example.com`,
 > and open the link it prints to create your passkey. Instagram, Threads and
@@ -85,15 +89,22 @@ In the [Tailscale admin console](https://login.tailscale.com/admin):
 ```bash
 git clone https://github.com/xcollantes/posty.git && cd posty
 cp .env.example .env
-openssl rand -base64 48   # paste the output as APP_KEY
+mkdir -p secrets
+openssl rand -base64 32 > secrets/app_key   # the master key
+chmod 400 secrets/app_key
+sudo chown 1000:1000 secrets/app_key        # the containers' user
 ```
+
+`secrets/app_key` encrypts every stored token and app key. Docker mounts it
+into the app and worker as a secret, never as an environment variable. Keep
+a copy somewhere safe and apart from your database backups: without it,
+every account has to be reconnected.
 
 Fill in these values in `.env`:
 
 | Setting             | Value                                 |
 |---------------------|---------------------------------------|
 | `APP_URL`           | `https://posty.<your-tailnet>.ts.net` |
-| `APP_KEY`           | the random string from above          |
 | `ADMIN_EMAIL`       | your email                            |
 | `POSTGRES_PASSWORD` | any random string                     |
 | `TS_AUTHKEY`        | the key from step 1                   |
@@ -128,8 +139,9 @@ user can add a passkey to another's account.
 ### 4. Set up media hosting (Instagram, Threads, Facebook video)
 
 Meta fetches media by URL, so Posty needs a private Google Cloud Storage
-bucket for these three. Follow [docs/media-bucket.md](docs/media-bucket.md).
-Skip this step if you don't use them.
+bucket for these three. Follow [docs/media-bucket.md](docs/media-bucket.md),
+then paste the bucket and key into **Accounts → Media bucket** in each
+workspace that uses them. Skip this step if you don't use them.
 
 ### 5. Connect your accounts
 
@@ -150,8 +162,10 @@ other network needs a developer app first:
 | [Bluesky](docs/networks.md#bluesky)   | an app password, no developer app |
 | [Mastodon](docs/networks.md#mastodon) | your instance's name, no app      |
 
-Each guide tells you which two keys to add to `.env`. After adding them, run
-`docker compose up -d` to restart.
+Each guide tells you which keys to paste into **Accounts → App
+credentials**. They're stored per workspace, so each company can use its own
+apps. Posty asks for your passkey before saving them, and never shows them
+again.
 
 ### 6. Add queue times (optional)
 
@@ -281,7 +295,8 @@ With Funnel on:
 ## Operations
 
 - **Back up** the `pgdata` volume (database) and the `media` volume
-  (uploads). Keep `APP_KEY` with the backups: it decrypts the stored tokens.
+  (uploads). Back up `secrets/app_key` too, but **apart from** the database
+  dumps: together they decrypt every token and app key.
 - **Logs**: `docker compose logs -f worker` shows every publish attempt.
 - **Failed posts**: Posty only retries errors that happen before anything
   goes live (rate limits and server errors), at most 3 times. If the worker
@@ -298,12 +313,91 @@ With Funnel on:
 - **Passkeys are tied to `APP_URL`'s hostname.** Changing it (say, renaming
   the tailnet) stops every passkey working; get back in with the
   `signin-link` command above.
+- **Audit log**: every change to app credentials is a row in
+  `credential_events`:
+
+  ```bash
+  docker compose exec db psql -U posty \
+    -c "select * from credential_events order by created_at desc"
+  ```
+
+### Upgrading to per-workspace encryption
+
+Versions before the vault kept `APP_KEY` and every network's app keys in
+`.env`. To upgrade:
+
+1. Create `secrets/app_key` as in [step 2](#2-configure).
+2. Leave `APP_KEY` and the old `*_CLIENT_ID`/`*_CLIENT_SECRET` lines in
+   `.env` for this first start, then run `docker compose up -d --build`.
+   The app re-encrypts every token with its workspace's key, and copies each
+   network's app keys into the workspaces that have accounts on it.
+   `docker compose logs app` lists what it did. If `APP_KEY` is wrong or
+   missing, nothing changes and the app doesn't start.
+3. In each workspace that posts to Instagram, Threads or Facebook video,
+   paste the bucket and key into **Accounts → Media bucket**. The key file
+   isn't imported automatically.
+4. Delete `APP_KEY`, the network keys, `INSTAGRAM_CONFIG_ID`,
+   `PINTEREST_API_BASE`, `GCS_BUCKET` and `GOOGLE_APPLICATION_CREDENTIALS`
+   from `.env`, and `secrets/gcs-key.json`. Restart. The log warns while any
+   remain.
+
+Mastodon registers a new app per workspace on the next connect; connected
+Mastodon accounts keep working. Sign-in links and connects in progress during
+the upgrade have to be started again.
+
+### Rotate the master key
+
+```bash
+openssl rand -base64 32 > secrets/app_key.new
+chmod 400 secrets/app_key.new && sudo chown 1000:1000 secrets/app_key.new
+docker compose stop app worker
+docker compose run --rm --no-deps \
+  -v ./secrets/app_key.new:/run/secrets/app_key.new:ro \
+  app node dist/scripts/rotate-key.mjs \
+  /run/secrets/app_key /run/secrets/app_key.new
+sudo mv secrets/app_key.new secrets/app_key
+docker compose up -d
+```
+
+`rotate-key` re-wraps each workspace's key in one transaction; the tokens
+themselves don't change. If it stops halfway, run it again: it skips what's
+done. Rotating signs out connects in progress and MCP upload links.
+
+### Lost the master key
+
+Nothing encrypted can be read without it. Reset the encrypted data and
+reconnect every account:
+
+```bash
+docker compose exec db psql -U posty -c "
+  begin;
+  update social_accounts set access_token_enc = null, refresh_token_enc = null,
+    expires_at = null, needs_reconnect = true, meta = meta - 'appPasswordEnc';
+  delete from workspace_credentials;
+  delete from workspace_keys;
+  commit;"
+```
+
+Then create a new `secrets/app_key`, restart, and paste each workspace's app
+credentials again.
+
+Upgrading and lost the old `APP_KEY`? Reset only the accounts still on it,
+then start again without `APP_KEY`:
+
+```bash
+docker compose exec db psql -U posty -c "
+  update social_accounts set access_token_enc = null, refresh_token_enc = null,
+    expires_at = null, needs_reconnect = true, meta = meta - 'appPasswordEnc'
+  where access_token_enc not like 'v1.%' or refresh_token_enc not like 'v1.%'
+    or meta->>'appPasswordEnc' not like 'v1.%';"
+```
 
 ## Known limits
 
 - **Workspaces** organise your data but don't protect it: everyone who can log
-  in can open every workspace. The open workspace is per browser, not per tab,
-  so two tabs follow whichever switched last.
+  in can open every workspace. Encryption keeps each workspace's secrets
+  apart in the database, not from Posty's own users. The open workspace is
+  per browser, not per tab, so two tabs follow whichever switched last.
 - **X** charges per post, and more for posts with links.
 - **LinkedIn** posts to your personal profile only. Company Pages need an API
   that LinkedIn grants only to organizations.
@@ -322,13 +416,15 @@ With Funnel on:
 ```bash
 docker compose -f compose.dev.yml up -d      # Postgres on localhost:5432
 cp .env.example .env                         # set APP_URL=http://localhost:3000,
-                                             # DATABASE_URL, MEDIA_DIR=./data/media
+                                             # DATABASE_URL, MEDIA_DIR=./data/media,
+                                             # APP_KEY_FILE=./secrets/app_key
+mkdir -p secrets && openssl rand -base64 32 > secrets/app_key
 npm install
 npm run db:migrate                           # migrations + first admin
 npm run signin-link you@example.com          # link to create your passkey
 npm run dev                                  # UI on :3000
 npm run worker                               # publisher (separate terminal)
-npm test                                     # unit + DB integration tests
+npm test                                     # unit + DB tests, after db:migrate
 npm run typecheck && npm run lint
 ```
 
@@ -352,8 +448,9 @@ docker compose
 | `lib/networks/catalog.ts`       | client-safe limits, counters, composer options           |
 | `lib/networks/<id>.ts`          | one file per network: connect, publish, refresh, metrics |
 | `lib/gcs.ts`                    | signed GCS URLs for media Meta fetches by URL            |
+| `lib/vault.ts`, `lib/crypto.ts` | per-workspace keys, encrypted tokens and app credentials |
 | `lib/publisher.ts`, `worker.ts` | claim due posts, publish, retry, roll up, sweeps         |
-| `lib/accounts.ts`               | token storage (AES-GCM) and locked refresh               |
+| `lib/accounts.ts`               | token storage and locked refresh                         |
 | `lib/posts.ts`                  | save a post (shared by the composer and MCP)             |
 | `lib/ideas.ts`                  | the Ideas board                                          |
 | `lib/workspaces.ts`             | which workspace this browser has open                    |
