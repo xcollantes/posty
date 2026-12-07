@@ -41,12 +41,10 @@ for the same words nearby.
    Secret** and copy both.
 
    Use these, **not** the API Key and Secret (those are OAuth 1.0a).
-2. Add them to `.env` and restart with `docker compose up -d`:
-
-   ```
-   X_CLIENT_ID=<OAuth 2.0 Client ID>
-   X_CLIENT_SECRET=<OAuth 2.0 Client Secret>
-   ```
+2. In Posty, open **Accounts**, then **Add app credentials** in the X card.
+   Paste the **OAuth 2.0 Client ID** and **Client Secret** and click
+   **Save**. Posty asks for your passkey first. Credentials belong to the
+   open workspace: repeat this in each workspace that uses X.
 
 ## 4. Connect and test
 
@@ -70,8 +68,8 @@ background.
 
 - **X rejects the redirect URI**: copy it again from the Accounts page
   (step 2).
-- **Connect fails right away**: `.env` has the API Key instead of the OAuth
-  2.0 Client ID (step 3), or the app type isn't Web App.
+- **Connect fails right away**: the app credentials hold the API Key instead
+  of the OAuth 2.0 Client ID (step 3), or the app type isn't Web App.
 - **Posts fail with a credits or payment error**: buy API credits (step 1).
 - **"Reconnect needed" on the account**: X revoked the token. Click
   **Reconnect** on the Accounts page.

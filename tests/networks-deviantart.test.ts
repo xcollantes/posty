@@ -26,15 +26,16 @@ const connect = deviantart.connect as OAuthConnect;
 
 beforeAll(async () => {
   Object.assign(process.env, {
-    APP_KEY: "test-key",
-    DEVIANTART_CLIENT_ID: "da-id",
-    DEVIANTART_CLIENT_SECRET: "da-secret",
     PUBLIC_MEDIA_URL: "https://media.example.com",
     MEDIA_DIR: os.tmpdir(),
   });
   await writeFile(file, "fake image bytes");
 });
 afterAll(() => rm(file, { force: true }));
+
+vi.mock("@/lib/vault", () => ({
+  appCreds: async () => ({ clientId: "da-id", clientSecret: "da-secret" }),
+}));
 afterEach(() => vi.unstubAllGlobals());
 
 type Call = { url: string; init: RequestInit };
@@ -68,6 +69,7 @@ const published = () =>
 
 const acct: Account = {
   socialAccountId: "sa1",
+  workspaceId: "ws1",
   providerAccountId: "123",
   name: "me",
   username: "me",
@@ -215,6 +217,7 @@ describe("deviantart publish", () => {
 
 describe("deviantart connect", () => {
   const start = {
+    workspaceId: "ws1",
     state: "st",
     redirectUri: "https://posty.example/api/connect/deviantart/callback",
     codeVerifier: "verifier",

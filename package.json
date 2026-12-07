@@ -5,12 +5,13 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build && npm run build:worker",
-    "build:worker": "esbuild worker.ts scripts/migrate.ts scripts/signin-link.ts --bundle --platform=node --target=node24 --format=esm --packages=external --outdir=dist --tsconfig=tsconfig.json --out-extension:.js=.mjs",
+    "build:worker": "esbuild worker.ts scripts/migrate.ts scripts/signin-link.ts scripts/rotate-key.ts --bundle --platform=node --target=node24 --format=esm --packages=external --outdir=dist --tsconfig=tsconfig.json --out-extension:.js=.mjs",
     "start": "next start",
     "worker": "npm run build:worker && node --env-file-if-exists=.env dist/worker.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "npm run build:worker && node --env-file-if-exists=.env dist/scripts/migrate.mjs",
     "signin-link": "npm run build:worker && node --env-file-if-exists=.env dist/scripts/signin-link.mjs",
+    "rotate-key": "npm run build:worker && node --env-file-if-exists=.env dist/scripts/rotate-key.mjs",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

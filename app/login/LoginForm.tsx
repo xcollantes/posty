@@ -4,7 +4,7 @@ import { KeyRound } from "lucide-react";
 import { useState, useTransition } from "react";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { passkeyLogin, passkeyLoginOptions } from "@/app/actions/library";
-import { assertPasskeys, passkeyError } from "@/components/AddPasskey";
+import { assertPasskeys, passkeyError } from "@/components/StepUp";
 
 export function LoginForm({ next }: { next: string }) {
   const [error, setError] = useState("");

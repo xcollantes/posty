@@ -13,7 +13,7 @@ import { and, count, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createSession, destroySession, requireUser, restartSessions } from "@/lib/auth";
+import { createSession, destroySession, markStepUp, requireUser, restartSessions, stepUpFresh } from "@/lib/auth";
 import { sign, unsign } from "@/lib/crypto";
 import { db, schema } from "@/lib/db";
 import { appUrl } from "@/lib/env";
@@ -27,9 +27,11 @@ const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 // ---- Session (passkeys) ----
 
 // The challenge lives in a short-lived signed cookie between the options
-// call and the verify call. Registration also binds it to one user.
+// call and the verify call. Registration and step-up also bind it to one user.
 const CHALLENGE_COOKIE = "posty_webauthn";
-type Challenge = { challenge: string; userId?: string };
+type Challenge = { challenge: string; userId?: string; stepUp?: boolean };
+
+const STEP_UP = "Confirm it's you with your passkey, then try again.";
 
 async function saveChallenge(c: Challenge) {
   (await cookies()).set(CHALLENGE_COOKIE, sign(c, 300), {
@@ -61,17 +63,16 @@ export async function passkeyLoginOptions() {
   return options;
 }
 
-export async function passkeyLogin(response: AuthenticationResponseJSON, next: string): Promise<FormState> {
-  const fail = { error: "That passkey isn't registered with Posty." };
-  const saved = await takeChallenge();
-  if (!saved || typeof response?.id !== "string") return { error: "Sign-in timed out. Try again." };
+/** The passkey that signed `challenge`, after updating its counter, or null. */
+async function verifyAssertion(response: AuthenticationResponseJSON, challenge: string) {
+  if (typeof response?.id !== "string") return null;
   const [key] = await db.select().from(schema.passkeys).where(eq(schema.passkeys.passkeyId, response.id));
-  if (!key) return fail;
+  if (!key) return null;
   const { rpID, origin } = rp();
   try {
     const { verified, authenticationInfo } = await verifyAuthenticationResponse({
       response,
-      expectedChallenge: saved.challenge,
+      expectedChallenge: challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
       credential: {
@@ -82,23 +83,64 @@ export async function passkeyLogin(response: AuthenticationResponseJSON, next: s
       },
       requireUserVerification: true,
     });
-    if (!verified) return fail;
+    if (!verified) return null;
     await db
       .update(schema.passkeys)
       .set({ counter: authenticationInfo.newCounter, lastUsedAt: new Date() })
       .where(eq(schema.passkeys.passkeyId, key.passkeyId));
   } catch {
     // Reason: `response` comes straight from the client; malformed fields throw.
-    return fail;
+    return null;
   }
+  return key;
+}
+
+export async function passkeyLogin(response: AuthenticationResponseJSON, next: string): Promise<FormState> {
+  const saved = await takeChallenge();
+  if (!saved || saved.stepUp || typeof response?.id !== "string") return { error: "Sign-in timed out. Try again." };
+  const key = await verifyAssertion(response, saved.challenge);
+  if (!key) return { error: "That passkey isn't registered with Posty." };
   await createSession(key.userId);
   redirect(safeNext(next));
+}
+
+/**
+ * Options for confirming it's you (step-up) before a sensitive change, or
+ * `fresh` when this session already did in the last 5 minutes.
+ */
+export async function stepUpOptions() {
+  const user = await requireUser();
+  if (await stepUpFresh()) return { fresh: true as const };
+  const keys = await db
+    .select({ id: schema.passkeys.passkeyId, transports: schema.passkeys.transports })
+    .from(schema.passkeys)
+    .where(eq(schema.passkeys.userId, user.userId));
+  const options = await generateAuthenticationOptions({
+    rpID: rp().rpID,
+    userVerification: "required",
+    allowCredentials: keys,
+  });
+  await saveChallenge({ challenge: options.challenge, userId: user.userId, stepUp: true });
+  return { options };
+}
+
+/** Check a step-up assertion: it must be this user's own passkey. */
+export async function stepUp(response: AuthenticationResponseJSON): Promise<{ error?: string }> {
+  const user = await requireUser();
+  const saved = await takeChallenge();
+  if (!saved?.stepUp || saved.userId !== user.userId) return { error: "Timed out. Try again." };
+  const key = await verifyAssertion(response, saved.challenge);
+  if (key?.userId !== user.userId) return { error: "That isn't one of your passkeys." };
+  await markStepUp();
+  return {};
 }
 
 /** Options for adding a passkey: to the signed-in user, or via a sign-in link. */
 export async function passkeyRegisterOptions(token?: string) {
   const user = token ? await findSignInLink(token) : await requireUser();
   if (!user) return { error: LINK_GONE };
+  // Reason: a stolen session must not be able to add its own passkey.
+  if (!token && !(await stepUpFresh())) return { stepUp: true as const, error: STEP_UP };
   const existing = await db
     .select({ id: schema.passkeys.passkeyId, transports: schema.passkeys.transports })
     .from(schema.passkeys)
@@ -122,9 +164,10 @@ export async function passkeyRegisterOptions(token?: string) {
 export async function passkeyRegister(response: RegistrationResponseJSON, token?: string): Promise<FormState> {
   const fail = { error: "Couldn't save that passkey. Try again." };
   const saved = await takeChallenge();
-  if (!saved?.userId) return { error: "Timed out. Try again." };
+  if (!saved?.userId || saved.stepUp) return { error: "Timed out. Try again." };
   // Without a link, only the signed-in user may add to their own account.
   if (!token && (await requireUser()).userId !== saved.userId) return fail;
+  if (!token && !(await stepUpFresh())) return { error: STEP_UP };
   const { rpID, origin } = rp();
   let credential;
   try {
@@ -280,6 +323,7 @@ export async function updateProfile(_prev: FormState, form: FormData): Promise<F
 
 export async function createUser(_prev: FormState, form: FormData): Promise<FormState> {
   await requireUser();
+  if (!(await stepUpFresh())) return { error: STEP_UP };
   const email = str(form, "email").toLowerCase();
   if (!/^[^@\s]+@[^@\s]+$/.test(email)) return { error: "Enter a valid email" };
   let userId: string;
@@ -302,6 +346,8 @@ export async function createUser(_prev: FormState, form: FormData): Promise<Form
  */
 export async function newSignInLink(userId: string): Promise<FormState> {
   await requireUser();
+  // Reason: a link is a new passkey, so a stolen session could mint one.
+  if (!(await stepUpFresh())) return { error: STEP_UP };
   const [{ n }] = await db.select({ n: count() }).from(schema.passkeys).where(eq(schema.passkeys.userId, userId));
   if (n > 0) return { error: "They already have a passkey. To reset it, run the signin-link script on the server." };
   const url = await issueSignInLink(userId);

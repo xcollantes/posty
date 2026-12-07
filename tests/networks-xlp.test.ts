@@ -1,15 +1,23 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Account, PublishContext } from "@/lib/networks/types";
+import type { Account, OAuthConnect, PublishContext } from "@/lib/networks/types";
+
+// Two workspaces, each with its own apps; ws-a's Pinterest app is on trial access.
+const workspaceCreds = vi.hoisted((): Record<string, Record<string, unknown>> => ({
+  "ws-a": {
+    x: { clientId: "x-app-a", clientSecret: "xs-a" },
+    pinterest: { clientId: "pid", clientSecret: "psecret", sandbox: true },
+  },
+  "ws-b": {
+    x: { clientId: "x-app-b", clientSecret: "xs-b" },
+    pinterest: { clientId: "pid", clientSecret: "psecret", sandbox: false },
+  },
+}));
+vi.mock("@/lib/vault", () => ({
+  appCreds: async (workspaceId: string, network: string) => workspaceCreds[workspaceId][network],
+}));
 
 beforeAll(() => {
   Object.assign(process.env, {
-    APP_KEY: "test-key",
-    X_CLIENT_ID: "xid",
-    X_CLIENT_SECRET: "xsecret",
-    LINKEDIN_CLIENT_ID: "lid",
-    LINKEDIN_CLIENT_SECRET: "lsecret",
-    PINTEREST_CLIENT_ID: "pid",
-    PINTEREST_CLIENT_SECRET: "psecret",
     PUBLIC_MEDIA_URL: "https://media.example.com",
     MEDIA_DIR: "/tmp/posty-test-media",
   });
@@ -33,6 +41,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const acct = (over: Partial<Account> = {}): Account => ({
   socialAccountId: "sa1",
+  workspaceId: "ws-b",
   providerAccountId: "123",
   name: "Me",
   username: "me",
@@ -63,6 +72,16 @@ describe("escapeLittleText", () => {
 });
 
 describe("x", () => {
+  it("connects with the app of the workspace that started it", async () => {
+    const { x } = await import("@/lib/networks/x");
+    const connect = x.connect as OAuthConnect;
+    const start = { state: "s", redirectUri: "https://posty.test/cb", codeVerifier: "v", data: {} };
+    const clientId = async (workspaceId: string) =>
+      new URL((await connect.authorize({ ...start, workspaceId }, {})).url).searchParams.get("client_id");
+    expect(await clientId("ws-a")).toBe("x-app-a");
+    expect(await clientId("ws-b")).toBe("x-app-b");
+  });
+
   it("posts a reply to the parent part", async () => {
     const { x } = await import("@/lib/networks/x");
     const calls = stubFetch([[/\/2\/tweets$/, () => json({ data: { id: "999" } })]]);
@@ -95,5 +114,17 @@ describe("pinterest", () => {
     const calls = stubFetch([]);
     await expect(pinterest.publish(acct(), { text: "pin", media: [] }, ctx())).rejects.toThrow("Choose a Pinterest board");
     expect(calls).toHaveLength(0);
+  });
+
+  it("uses the sandbox API when the workspace's app is on trial access", async () => {
+    const { pinterest } = await import("@/lib/networks/pinterest");
+    const calls = stubFetch([[/\/pins$/, () => json({ id: "9" })]]);
+    const pin = async (workspaceId: string) => {
+      const part = { text: "pin", media: [] };
+      await pinterest.publish(acct({ workspaceId }), part, ctx({ options: { boardId: "b1" } }));
+      return calls.at(-1)!.url;
+    };
+    expect(await pin("ws-a")).toBe("https://api-sandbox.pinterest.com/v5/pins");
+    expect(await pin("ws-b")).toBe("https://api.pinterest.com/v5/pins");
   });
 });

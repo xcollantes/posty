@@ -5,42 +5,52 @@ import { Avatar } from "@/components/composer/Preview";
 import { Card, Page } from "@/components/ui";
 import { db, schema } from "@/lib/db";
 import { networks } from "@/lib/networks";
-import { NETWORK_IDS, NETWORKS, type NetworkId } from "@/lib/networks/catalog";
+import { CREDENTIALS, type CredentialProvider, isCredentialProvider, NETWORK_IDS, NETWORKS, type NetworkId } from "@/lib/networks/catalog";
 import { redirectUriFor } from "@/lib/oauth";
 import { daysFromNow } from "@/lib/time";
+import { credentialStatus } from "@/lib/vault";
 import { listWorkspaces, requireWorkspace } from "@/lib/workspaces";
-import { AccountRowActions, FormConnect, OAuthPreForm } from "./AccountForms";
+import { AccountRowActions, CredentialForm, FormConnect, OAuthPreForm } from "./AccountForms";
 
 export const metadata: Metadata = { title: "Accounts" };
-
-const ENV_PREFIX: Partial<Record<NetworkId, string>> = {
-  facebook: "FACEBOOK",
-  instagram: "INSTAGRAM",
-  threads: "THREADS",
-  x: "X",
-  linkedin: "LINKEDIN",
-  pinterest: "PINTEREST",
-  youtube: "YOUTUBE",
-  tiktok: "TIKTOK",
-  deviantart: "DEVIANTART",
-};
-
-const configured = (id: NetworkId) => {
-  const p = ENV_PREFIX[id];
-  return !p || Boolean(process.env[`${p}_CLIENT_ID`] && process.env[`${p}_CLIENT_SECRET`]);
-};
 
 export default async function AccountsPage({ searchParams }: PageProps<"/accounts">) {
   const { user, workspaceId } = await requireWorkspace();
   const { error, connected, elsewhere, network } = await searchParams;
   const inOther = Number(elsewhere) || 0;
-  const moveTo = (await listWorkspaces()).filter((w) => w.workspaceId !== workspaceId);
+  const workspaces = await listWorkspaces();
+  const moveTo = workspaces.filter((w) => w.workspaceId !== workspaceId);
+  const workspaceName = workspaces.find((w) => w.workspaceId === workspaceId)?.name ?? "this workspace";
+  const creds = new Map((await credentialStatus(workspaceId)).map((c) => [c.provider, c]));
   const accounts = await db
     .select()
     .from(schema.socialAccounts)
     .where(eq(schema.socialAccounts.workspaceId, workspaceId))
     .orderBy(asc(schema.socialAccounts.network), asc(schema.socialAccounts.name));
   const fmt = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: user.timezone });
+  const day = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: user.timezone });
+  // Write-only: the page shows whether credentials are set, never their values.
+  const credentials = (provider: CredentialProvider) => {
+    const c = creds.get(provider);
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-muted">
+          App credentials for {workspaceName}:{" "}
+          {c ? `set, updated ${day.format(c.updatedAt)}${c.updatedBy ? ` by ${c.updatedBy}` : ""}` : "not set"}
+        </p>
+        <details className="text-sm">
+          <summary className="cursor-pointer font-semibold">{c ? "Change" : "Add"} app credentials</summary>
+          <CredentialForm
+            workspaceId={workspaceId}
+            provider={provider}
+            label={provider === "gcs" ? "Media bucket" : NETWORKS[provider].label}
+            fields={CREDENTIALS[provider]}
+            isSet={Boolean(c)}
+          />
+        </details>
+      </div>
+    );
+  };
   const soon = daysFromNow(10);
 
   return (
@@ -143,7 +153,8 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
           title="Add an account"
           hint={
             <>
-              Most networks need a developer app first; docs/networks.md has the steps. Bluesky and Mastodon don&apos;t.
+              Most networks need a developer app first: add its keys under App credentials, per workspace
+              (docs/networks.md has the steps). Bluesky and Mastodon don&apos;t.
               Connect again to add another account on the same network. X, LinkedIn, Pinterest, DeviantArt and Threads
               use whichever account this browser is signed in to, so switch accounts there first. Facebook and YouTube
               add everything the login manages, so move any extras to their own workspace.
@@ -154,15 +165,11 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
             {NETWORK_IDS.map((id) => {
               const info = NETWORKS[id];
               const connect = networks[id].connect;
+              const needsApp = isCredentialProvider(id);
               return (
                 <li key={id} className="space-y-2 rounded-xl border border-line p-4">
                   <p className="font-semibold">{info.label}</p>
-                  {!configured(id) ? (
-                    <p className="text-sm text-muted">
-                      Add <code>{ENV_PREFIX[id]}_CLIENT_ID</code> and <code>{ENV_PREFIX[id]}_CLIENT_SECRET</code> to
-                      .env, then restart.
-                    </p>
-                  ) : connect.kind === "form" ? (
+                  {needsApp && !creds.has(id) ? null : connect.kind === "form" ? (
                     <FormConnect network={id} fields={connect.fields} />
                   ) : connect.preFields ? (
                     <OAuthPreForm network={id} fields={connect.preFields} />
@@ -172,6 +179,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
                     </a>
                   )}
                   {info.warning && <p className="hint">{info.warning}</p>}
+                  {needsApp && credentials(id)}
                   {connect.kind === "oauth" && (
                     <details className="text-xs text-muted">
                       <summary className="cursor-pointer">Redirect URI</summary>
@@ -182,6 +190,19 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
               );
             })}
           </ul>
+        </Card>
+
+        <Card
+          title="Media bucket"
+          hint={
+            <>
+              Instagram, Threads and Facebook video fetch media by URL. With a private Google Cloud Storage bucket
+              here, Posty copies each file to it and hands Meta a 1-hour signed link (docs/media-bucket.md). Without
+              one, Meta gets the PUBLIC_MEDIA_URL link.
+            </>
+          }
+        >
+          {credentials("gcs")}
         </Card>
       </div>
     </Page>

@@ -46,12 +46,10 @@ OpenID Connect added](images/linkedin-products.png)
 ![The Auth tab: Client ID, Primary Client Secret and the Posty redirect
 URL](images/linkedin-auth.png)
 
-5. Add them to `.env` and restart with `docker compose up -d`:
-
-   ```
-   LINKEDIN_CLIENT_ID=<Client ID>
-   LINKEDIN_CLIENT_SECRET=<Primary Client Secret>
-   ```
+5. In Posty, open **Accounts**, then **Add app credentials** in the
+   LinkedIn card. Paste the **Client ID** and **Primary Client Secret** and
+   click **Save**. Posty asks for your passkey first. Credentials belong to
+   the open workspace: repeat this in each workspace that uses LinkedIn.
 
 ## 4. Connect and test
 

@@ -5,7 +5,6 @@
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-process.env.APP_KEY ??= "test-key";
 process.env.DATABASE_URL ??= "postgres://posty:posty@localhost:5432/posty";
 process.env.APP_URL = "https://posty.example.ts.net";
 
@@ -13,6 +12,7 @@ let sessionToken: string | undefined;
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => (sessionToken ? { value: sessionToken } : undefined) }),
 }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 const { db, schema } = await import("@/lib/db");
 const { consumeSignInLink, findSignInLink, issueSignInLink, rp } = await import("@/lib/passkeys");
@@ -94,6 +94,7 @@ describe.runIf(reachable)("issuing links in Settings", () => {
       sessionId: sha256(sessionToken),
       userId: me,
       expiresAt: new Date(Date.now() + 60_000),
+      verifiedAt: new Date(), // a passkey check just now (step-up)
     });
   });
 
@@ -115,5 +116,81 @@ describe.runIf(reachable)("issuing links in Settings", () => {
       .from(schema.signInLinks)
       .where(eq(schema.signInLinks.userId, enrolled));
     expect(n).toBe(0);
+  });
+});
+
+describe.runIf(reachable)("step-up", () => {
+  let userId = "";
+  let workspaceId = "";
+  const values = { clientId: "step-up-id", clientSecret: "step-up-secret" };
+  /** When this session last confirmed a passkey, as a Postgres interval ago. */
+  const verified = (ago: string | null) =>
+    db
+      .update(schema.sessions)
+      .set({ verifiedAt: ago === null ? null : sql`now() - ${ago}::interval` })
+      .where(eq(schema.sessions.sessionId, sha256(sessionToken!)));
+
+  beforeAll(async () => {
+    [{ userId }] = await db
+      .insert(schema.users)
+      .values({ email: `passkeys-test-${crypto.randomUUID()}@example.test`, name: "Test" })
+      .returning();
+    [{ workspaceId }] = await db
+      .insert(schema.workspaces)
+      .values({ name: `passkeys-test-${crypto.randomUUID()}` })
+      .returning();
+    sessionToken = randomToken();
+    await db
+      .insert(schema.sessions)
+      .values({ sessionId: sha256(sessionToken), userId, expiresAt: new Date(Date.now() + 60_000) });
+  });
+
+  afterAll(async () => {
+    sessionToken = undefined;
+    await db.delete(schema.workspaces).where(eq(schema.workspaces.workspaceId, workspaceId));
+    await db.delete(schema.users).where(eq(schema.users.userId, userId));
+  });
+
+  it("refuses credential changes without a passkey check in the last 5 minutes", async () => {
+    const { deleteCredentials, saveCredentials } = await import("@/app/actions/accounts");
+    for (const ago of [null, "6 minutes"]) {
+      await verified(ago);
+      expect(await saveCredentials(workspaceId, "x", values)).toEqual({ stepUp: true });
+      expect(await deleteCredentials(workspaceId, "x")).toEqual({ stepUp: true });
+    }
+    const where = eq(schema.workspaceCredentials.workspaceId, workspaceId);
+    expect(await db.select().from(schema.workspaceCredentials).where(where)).toEqual([]);
+  });
+
+  it("saves with a fresh one, and returns nothing secret", async () => {
+    const { saveCredentials } = await import("@/app/actions/accounts");
+    const { getCredential } = await import("@/lib/vault");
+    await verified("1 minute");
+    expect(await saveCredentials(workspaceId, "x", values)).toEqual({ ok: true });
+    expect(await getCredential(workspaceId, "x")).toEqual(values);
+    const [event] = await db
+      .select()
+      .from(schema.credentialEvents)
+      .where(eq(schema.credentialEvents.workspaceId, workspaceId));
+    expect(event).toMatchObject({ provider: "x", action: "set", userId });
+  });
+
+  it("won't let the browser write Mastodon registrations", async () => {
+    const { saveCredentials } = await import("@/app/actions/accounts");
+    await verified("1 minute");
+    const res = await saveCredentials(workspaceId, "mastodon:https://evil.example", values);
+    expect(res).toEqual({ error: "Unknown provider" });
+  });
+
+  it("gates adding users, sign-in links and passkeys", async () => {
+    const { createUser, newSignInLink, passkeyRegisterOptions } = await import("@/app/actions/library");
+    await verified("6 minutes");
+    const email = `passkeys-test-${crypto.randomUUID()}@example.test`;
+    const form = new FormData();
+    form.set("email", email);
+    expect((await createUser(undefined, form))?.error).toMatch(/passkey/);
+    expect(await db.select().from(schema.users).where(eq(schema.users.email, email))).toEqual([]);
+    expect((await newSignInLink(userId))?.error).toMatch(/passkey/);
+    expect(await passkeyRegisterOptions()).toMatchObject({ stepUp: true });
   });
 });

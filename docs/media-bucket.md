@@ -7,7 +7,8 @@ hands Meta a signed URL that expires after an hour. A lifecycle rule deletes
 the copies after a day.
 
 Skip this page if you don't post to those three. Facebook photos are
-uploaded directly and don't need it.
+uploaded directly and don't need it. Each workspace has its own bucket and
+key, so each company's files stay in its own Google Cloud project.
 
 You need a Google Cloud project and the
 [`gcloud` CLI](https://cloud.google.com/sdk/docs/install), signed in with
@@ -15,7 +16,7 @@ You need a Google Cloud project and the
 
 ## 1. Create the bucket and a key
 
-Run this from the Posty folder. Set `PROJECT` to your project ID.
+Run this anywhere `gcloud` works. Set `PROJECT` to your project ID.
 
 ```bash
 PROJECT=my-project
@@ -35,25 +36,24 @@ gcloud iam service-accounts create posty-media --project=$PROJECT
 gcloud storage buckets add-iam-policy-binding gs://$BUCKET \
   --member=serviceAccount:$SA --role=roles/storage.objectAdmin
 
-# Its key, readable by the containers (they run as uid 1000)
-mkdir -p secrets
-gcloud iam service-accounts keys create secrets/gcs-key.json \
-  --iam-account=$SA
-sudo chown 1000 secrets/gcs-key.json && chmod 600 secrets/gcs-key.json
+# Its key, to paste into Posty
+gcloud iam service-accounts keys create gcs-key.json --iam-account=$SA
 
-echo "GCS_BUCKET=$BUCKET"
+echo "Bucket: $BUCKET"
 ```
 
 ## 2. Tell Posty
 
-1. Add the last line printed above to `.env`:
+1. In Posty, switch to the workspace that will post, open **Accounts** and
+   find the **Media bucket** card. Open **Add app credentials**.
+2. Paste the bucket name printed above, and the whole contents of
+   `gcs-key.json`, then click **Save**. Posty asks for your passkey first.
+   It keeps only the key's email and private key, encrypted with the
+   workspace's key, and never shows them again.
+3. Delete `gcs-key.json`: `rm gcs-key.json`.
 
-   ```
-   GCS_BUCKET=posty-media-1a2b3c4d
-   ```
-
-   Leave `GOOGLE_APPLICATION_CREDENTIALS` as it is in `.env.example`.
-2. Restart with `docker compose up -d`.
+Repeat with another bucket and key for each workspace that posts media to
+Meta. A workspace without one hands Meta `PUBLIC_MEDIA_URL` links instead.
 
 ## 3. Check it
 

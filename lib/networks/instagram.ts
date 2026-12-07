@@ -1,8 +1,9 @@
 import { fetchUrl } from "@/lib/gcs";
 import { asJpeg, type MediaItem } from "@/lib/media";
+import { appCreds } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
 import { GRAPH, metaFetch } from "./facebook";
-import { creds, NetworkError, pollUntil, secondsFromNow, url } from "./http";
+import { NetworkError, pollUntil, secondsFromNow, url } from "./http";
 import type { Account, Network } from "./types";
 
 type Params = Record<string, string | undefined>;
@@ -25,8 +26,10 @@ async function container(acct: Account, params: Params): Promise<string> {
   return id;
 }
 
-const source = async (item: MediaItem): Promise<Params> =>
-  item.kind === "video" ? { video_url: await fetchUrl(item) } : { image_url: await fetchUrl(await asJpeg(item)) };
+const source = async (acct: Account, item: MediaItem): Promise<Params> =>
+  item.kind === "video"
+    ? { video_url: await fetchUrl(acct.workspaceId, item) }
+    : { image_url: await fetchUrl(acct.workspaceId, await asJpeg(item)) };
 
 export const instagram: Network = {
   id: "instagram",
@@ -34,9 +37,8 @@ export const instagram: Network = {
   connect: {
     kind: "oauth",
     async authorize(ctx) {
-      const { clientId } = creds("INSTAGRAM");
-      const configId = process.env.INSTAGRAM_CONFIG_ID;
-      if (!configId) throw new NetworkError("Set INSTAGRAM_CONFIG_ID in .env (see docs/instagram.md)");
+      const { clientId, configId } = await appCreds(ctx.workspaceId, "instagram");
+      if (!configId) throw new NetworkError("Add the Instagram configuration ID to its app credentials (see docs/instagram.md)");
       return {
         // The configuration holds the permissions, so there's no `scope` here.
         url: url("https://www.facebook.com/dialog/oauth", {
@@ -51,7 +53,7 @@ export const instagram: Network = {
       };
     },
     async exchange(ctx) {
-      const { clientId, clientSecret } = creds("INSTAGRAM");
+      const { clientId, clientSecret } = await appCreds(ctx.workspaceId, "instagram");
       const { access_token: token, expires_in } = await metaFetch<{ access_token: string; expires_in?: number }>(
         url(`${GRAPH}/oauth/access_token`, {
           client_id: clientId,
@@ -90,24 +92,24 @@ export const instagram: Network = {
     const [first] = part.media;
     let creationId: string;
     if (type === "story") {
-      creationId = await container(acct, { media_type: "STORIES", ...(await source(first)) });
+      creationId = await container(acct, { media_type: "STORIES", ...(await source(acct, first)) });
     } else if (type === "reel" || (part.media.length === 1 && first.kind === "video")) {
       // Standalone VIDEO is retired: single videos are reels shared to the feed.
       creationId = await container(acct, {
         media_type: "REELS",
-        video_url: await fetchUrl(first),
+        video_url: await fetchUrl(acct.workspaceId, first),
         caption: part.text,
         share_to_feed: "true",
       });
     } else if (part.media.length === 1) {
-      creationId = await container(acct, { ...(await source(first)), caption: part.text, alt_text: first.altText || undefined });
+      creationId = await container(acct, { ...(await source(acct, first)), caption: part.text, alt_text: first.altText || undefined });
     } else {
       const children = await Promise.all(
         part.media.map(async (m) =>
           container(acct, {
             is_carousel_item: "true",
             ...(m.kind === "video" ? { media_type: "VIDEO" } : {}),
-            ...(await source(m)),
+            ...(await source(acct, m)),
           }),
         ),
       );

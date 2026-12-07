@@ -189,19 +189,22 @@ export async function refreshSweep() {
   for (const row of rows) {
     const network = getNetwork(row.network);
     if (!network.refresh || row.needsReconnect) continue;
-    const acct = toAccount(row);
-    const now = Date.now();
-    const due = network.shouldRefresh
-      ? network.shouldRefresh(acct)
-      : (acct.expiresAt !== null &&
-          acct.expiresAt.getTime() - acct.tokenIssuedAt.getTime() > 2 * DAY &&
-          acct.expiresAt.getTime() - now < 7 * DAY) ||
-        now - acct.tokenIssuedAt.getTime() > 30 * DAY;
-    if (!due) continue;
-    await withFreshToken(row.socialAccountId, true).then(
-      () => log(`refreshed token for ${network.info.label} ${row.name}`),
-      (e) => log(`token refresh failed for ${network.info.label} ${row.name}: ${(e as Error).message}`),
-    );
+    // Reason: one account that can't decrypt must not stop the sweep.
+    try {
+      const acct = await toAccount(row);
+      const now = Date.now();
+      const due = network.shouldRefresh
+        ? network.shouldRefresh(acct)
+        : (acct.expiresAt !== null &&
+            acct.expiresAt.getTime() - acct.tokenIssuedAt.getTime() > 2 * DAY &&
+            acct.expiresAt.getTime() - now < 7 * DAY) ||
+          now - acct.tokenIssuedAt.getTime() > 30 * DAY;
+      if (!due) continue;
+      await withFreshToken(row.socialAccountId, true);
+      log(`refreshed token for ${network.info.label} ${row.name}`);
+    } catch (e) {
+      log(`token refresh failed for ${network.info.label} ${row.name}: ${(e as Error).message}`);
+    }
   }
 }
 

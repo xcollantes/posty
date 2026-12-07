@@ -1,21 +1,31 @@
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { db, schema } from "@/lib/db";
-import { decrypt, encrypt } from "@/lib/crypto";
 import { getNetwork } from "@/lib/networks";
 import { NetworkError } from "@/lib/networks/http";
 import type { Account, ConnectedAccount, TokenSet } from "@/lib/networks/types";
+import { decryptFor, encryptFor, tokenAad } from "@/lib/vault";
 
 type Row = typeof schema.socialAccounts.$inferSelect;
 
-export function toAccount(row: Row): Account {
+/** Seal a token with its workspace's key, bound to this account and field. */
+const sealToken = (workspaceId: string, network: string, providerAccountId: string, field: "access" | "refresh", token: string) =>
+  encryptFor(workspaceId, tokenAad(network, providerAccountId, field), token);
+
+export async function toAccount(row: Row): Promise<Account> {
+  if (!row.accessTokenEnc) {
+    throw new NetworkError("This account moved workspace; reconnect it", null, false, true);
+  }
+  const open = (field: "access" | "refresh", stored: string) =>
+    decryptFor(row.workspaceId, tokenAad(row.network, row.providerAccountId, field), stored);
   return {
     socialAccountId: row.socialAccountId,
+    workspaceId: row.workspaceId,
     providerAccountId: row.providerAccountId,
     name: row.name,
     username: row.username,
-    accessToken: decrypt(row.accessTokenEnc),
-    refreshToken: row.refreshTokenEnc ? decrypt(row.refreshTokenEnc) : null,
+    accessToken: await open("access", row.accessTokenEnc),
+    refreshToken: row.refreshTokenEnc ? await open("refresh", row.refreshTokenEnc) : null,
     expiresAt: row.expiresAt,
     tokenIssuedAt: row.tokenIssuedAt,
     meta: row.meta,
@@ -60,8 +70,10 @@ export async function saveConnected(network: string, accounts: ConnectedAccount[
       name: a.name,
       username: a.username ?? null,
       avatar: await avatarDataUri(a.avatarUrl),
-      accessTokenEnc: encrypt(a.accessToken),
-      refreshTokenEnc: a.refreshToken ? encrypt(a.refreshToken) : null,
+      accessTokenEnc: await sealToken(workspaceId, network, a.providerAccountId, "access", a.accessToken),
+      refreshTokenEnc: a.refreshToken
+        ? await sealToken(workspaceId, network, a.providerAccountId, "refresh", a.refreshToken)
+        : null,
       expiresAt: a.expiresAt ?? null,
       tokenIssuedAt: new Date(),
       meta: a.meta ?? {},
@@ -74,6 +86,9 @@ export async function saveConnected(network: string, accounts: ConnectedAccount[
       .onConflictDoUpdate({
         target: [schema.socialAccounts.network, schema.socialAccounts.providerAccountId],
         set: values,
+        // Reason: if it moved since the check above, these tokens are sealed
+        // with the wrong workspace's key. Leave that row alone.
+        setWhere: eq(schema.socialAccounts.workspaceId, workspaceId),
       });
   }
   return {
@@ -86,32 +101,50 @@ export async function saveConnected(network: string, accounts: ConnectedAccount[
 /**
  * Move an account to another workspace. Refused while unpublished posts use it,
  * since a post can't target another workspace's account. Published and failed
- * posts stay where they were written.
+ * posts stay where they were written. Its tokens and app password are sealed
+ * with the old workspace's key and app, so they're deleted: reconnect it there.
  */
 export async function moveAccountTo(socialAccountId: string, workspaceId: string): Promise<{ error?: string }> {
-  const [{ n }] = await db
-    .select({ n: count() })
-    .from(schema.postTargets)
-    .where(
-      and(
-        eq(schema.postTargets.socialAccountId, socialAccountId),
-        inArray(schema.postTargets.status, ["pending", "publishing"]),
-      ),
-    );
-  if (n) {
-    return { error: `${n} draft or scheduled post${n === 1 ? " still uses" : "s still use"} this account. Publish, edit or delete them first.` };
-  }
-  await db.update(schema.socialAccounts).set({ workspaceId }).where(eq(schema.socialAccounts.socialAccountId, socialAccountId));
-  return {};
+  return db.transaction(async (tx) => {
+    // Reason: the same lock as withFreshToken, so a refresh can't write
+    // tokens back after they're cleared.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${socialAccountId}))`);
+    const [{ n }] = await tx
+      .select({ n: count() })
+      .from(schema.postTargets)
+      .where(
+        and(
+          eq(schema.postTargets.socialAccountId, socialAccountId),
+          inArray(schema.postTargets.status, ["pending", "publishing"]),
+        ),
+      );
+    if (n) {
+      return { error: `${n} draft or scheduled post${n === 1 ? " still uses" : "s still use"} this account. Publish, edit or delete them first.` };
+    }
+    await tx
+      .update(schema.socialAccounts)
+      .set({
+        workspaceId,
+        accessTokenEnc: null,
+        refreshTokenEnc: null,
+        expiresAt: null,
+        needsReconnect: true,
+        meta: sql`${schema.socialAccounts.meta} - 'appPasswordEnc'`,
+      })
+      .where(and(eq(schema.socialAccounts.socialAccountId, socialAccountId), ne(schema.socialAccounts.workspaceId, workspaceId)));
+    return {};
+  });
 }
 
 async function applyTokens(tx: Pick<typeof db, "update">, row: Row, t: TokenSet) {
+  const seal = (field: "access" | "refresh", token: string) =>
+    sealToken(row.workspaceId, row.network, row.providerAccountId, field, token);
   await tx
     .update(schema.socialAccounts)
     .set({
-      accessTokenEnc: encrypt(t.accessToken),
+      accessTokenEnc: await seal("access", t.accessToken),
       ...(t.refreshToken !== undefined
-        ? { refreshTokenEnc: t.refreshToken ? encrypt(t.refreshToken) : null }
+        ? { refreshTokenEnc: t.refreshToken ? await seal("refresh", t.refreshToken) : null }
         : {}),
       expiresAt: t.expiresAt ?? null,
       tokenIssuedAt: new Date(),
@@ -145,7 +178,7 @@ export async function withFreshToken(socialAccountId: string, force = false): Pr
         .where(eq(schema.socialAccounts.socialAccountId, socialAccountId));
       if (!row) throw new NetworkError("Account no longer exists");
       const network = getNetwork(row.network);
-      const acct = toAccount(row);
+      const acct = await toAccount(row);
       const expiring = acct.expiresAt && acct.expiresAt.getTime() - Date.now() < REFRESH_MARGIN_MS;
       if (!network.refresh || !(force || expiring)) {
         if (acct.expiresAt && acct.expiresAt.getTime() < Date.now()) {

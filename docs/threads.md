@@ -58,12 +58,10 @@ Still in **Customize**, open **Permissions** and add:
 
 1. On the **Settings** page from step 2, copy the **Threads app ID** and
    **Threads app secret**. They differ from the Meta App ID.
-2. Add them to `.env` and restart with `docker compose up -d`:
-
-   ```
-   THREADS_CLIENT_ID=<Threads app ID>
-   THREADS_CLIENT_SECRET=<Threads app secret>
-   ```
+2. In Posty, open **Accounts**, then **Add app credentials** in the Threads
+   card. Paste the **Threads app ID** and **Threads app secret** and click
+   **Save**. Posty asks for your passkey first. Credentials belong to the
+   open workspace: repeat this in each workspace that uses Threads.
 
 ## 6. Connect and test
 
@@ -83,5 +81,5 @@ Still in **Customize**, open **Permissions** and add:
 - **Threads rejects the redirect URI**: copy it again from the Accounts
   page (step 2).
 - **You can't connect**: accept the tester invite (step 4).
-- **Images or videos fail**: check `GCS_BUCKET` and the
-  [media bucket](media-bucket.md) setup.
+- **Images or videos fail**: check the workspace's
+  [media bucket](media-bucket.md).

@@ -1,7 +1,8 @@
 # Posty: app + worker + Postgres, reachable only through a Tailscale sidecar.
 #   https://<TS_HOSTNAME>.<tailnet>.ts.net        UI (tailnet only)
 # Nothing is public: Meta fetches media from a private GCS bucket via signed
-# URLs (GCS_BUCKET in .env, key in ./secrets).
+# URLs (set per workspace on the Accounts page). The master key that encrypts
+# every stored token and credential is the Docker secret ./secrets/app_key.
 services:
   tailscale:
     image: tailscale/tailscale:v1.104.5
@@ -25,6 +26,7 @@ services:
     # Share the sidecar's network namespace; Tailscale proxies to 127.0.0.1:3000.
     network_mode: service:tailscale
     env_file: .env
+    secrets: [app_key] # /run/secrets/app_key, the default APP_KEY_FILE
     environment:
       # Reason: Next.js binds $HOSTNAME, which would otherwise be the sidecar's bridge IP.
       HOSTNAME: 127.0.0.1
@@ -51,13 +53,12 @@ services:
     image: posty:latest
     command: ["node", "dist/worker.mjs"]
     env_file: .env
+    secrets: [app_key]
     environment:
       DATABASE_URL: postgres://posty:${POSTGRES_PASSWORD}@db:5432/posty
       MEDIA_DIR: /data/media
     volumes:
       - media:/data/media
-      # GCS key for signed media URLs (GOOGLE_APPLICATION_CREDENTIALS).
-      - ./secrets:/app/secrets:ro
     depends_on:
       app:
         condition: service_healthy # migrations have run
@@ -82,3 +83,9 @@ volumes:
   pgdata:
   media:
   ts-state:
+
+secrets:
+  # openssl rand -base64 32 > secrets/app_key (README). Back it up apart from
+  # the database: losing it means reconnecting every account.
+  app_key:
+    file: ./secrets/app_key

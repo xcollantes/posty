@@ -1,8 +1,9 @@
 import { openAsBlob } from "node:fs";
 import { open } from "node:fs/promises";
 import type { MediaItem } from "@/lib/media";
+import { appCreds } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
-import { creds, fetchJson, NetworkError, pollUntil, request, secondsFromNow, sleep, url } from "./http";
+import { fetchJson, NetworkError, pollUntil, request, secondsFromNow, sleep, url } from "./http";
 import type { Account, Network, Part } from "./types";
 
 const REST = "https://api.linkedin.com/rest";
@@ -112,7 +113,7 @@ export const linkedin: Network = {
       return {
         url: url("https://www.linkedin.com/oauth/v2/authorization", {
           response_type: "code",
-          client_id: creds("LINKEDIN").clientId,
+          client_id: (await appCreds(ctx.workspaceId, "linkedin")).clientId,
           redirect_uri: ctx.redirectUri,
           state: ctx.state,
           scope: SCOPES,
@@ -120,7 +121,7 @@ export const linkedin: Network = {
       };
     },
     async exchange(ctx) {
-      const { clientId, clientSecret } = creds("LINKEDIN");
+      const { clientId, clientSecret } = await appCreds(ctx.workspaceId, "linkedin");
       const t = await fetchJson<{ access_token: string; expires_in?: number }>(
         "https://www.linkedin.com/oauth/v2/accessToken",
         {

@@ -1,14 +1,13 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import { bearerOk, decrypt, encrypt, sign, unsign } from "@/lib/crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { bearerOk, keyFor, open, readKey, seal, sign, unsign } from "@/lib/crypto";
 import { MEDIA_NAME_RE, parseRange } from "@/lib/media";
 import { findFacets } from "@/lib/networks/bluesky";
 import { NETWORKS, optionErrors, validatePart } from "@/lib/networks/catalog";
 import { nextFreeSlot } from "@/lib/queue";
 import { applyStyle, countWithUrls, graphemes, threadsCount, toPlain } from "@/lib/text";
-
-beforeAll(() => {
-  process.env.APP_KEY = "test-key";
-});
 
 describe("unicode styles", () => {
   it("bolds letters and digits and round-trips", () => {
@@ -63,10 +62,22 @@ describe("queue", () => {
 });
 
 describe("crypto", () => {
-  it("encrypts and decrypts", () => {
-    const enc = encrypt("secret-token");
-    expect(enc).not.toContain("secret");
-    expect(decrypt(enc)).toBe("secret-token");
+  it("seals and opens only with the same key and AAD", () => {
+    const key = keyFor("wrap");
+    const sealed = seal(key, "secret-token", "token:x:1:access");
+    expect(sealed).toMatch(/^v1\./);
+    expect(sealed).not.toContain("secret-token");
+    expect(open(key, sealed, "token:x:1:access")).toBe("secret-token");
+    expect(() => open(key, sealed, "token:x:2:access")).toThrow();
+    expect(() => open(keyFor("cookie"), sealed, "token:x:1:access")).toThrow();
+    expect(() => open(key, sealed.slice(3), "token:x:1:access")).toThrow(/v1/);
+  });
+  it("refuses a short key file without printing it", () => {
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "posty-key-")), "app_key");
+    writeFileSync(file, "short-secret-value");
+    expect(() => readKey(file)).toThrow(/at least 32/);
+    expect(() => readKey(file)).not.toThrow(/short-secret-value/);
+    expect(() => readKey(`${file}.missing`)).toThrow(/Can't read/);
   });
   it("rejects tampered and expired signed payloads", () => {
     const token = sign({ a: 1 }, 60);

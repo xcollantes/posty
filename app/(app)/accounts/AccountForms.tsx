@@ -2,7 +2,17 @@
 
 import { LinkIcon, Pause, Play, RefreshCw, Unplug } from "lucide-react";
 import { useState, useTransition } from "react";
-import { connectWithForm, disconnectAccount, moveAccount, refreshAccount, setAccountActive } from "@/app/actions/accounts";
+import {
+  connectWithForm,
+  deleteCredentials,
+  disconnectAccount,
+  moveAccount,
+  refreshAccount,
+  saveCredentials,
+  setAccountActive,
+} from "@/app/actions/accounts";
+import { ensureStepUp } from "@/components/StepUp";
+import type { CredentialField } from "@/lib/networks/catalog";
 
 type Field = { name: string; label: string; type?: string; placeholder?: string; help?: string };
 
@@ -135,6 +145,11 @@ export function AccountRowActions({
           disabled={pending}
           onChange={(e) => {
             const to = e.target.value;
+            const name = moveTo.find((w) => w.workspaceId === to)?.name;
+            const ok = window.confirm(
+              `Move this account to ${name}? Its login is deleted, so you'll need to reconnect it there.`,
+            );
+            if (!ok) return;
             start(async () => {
               const res = await moveAccount(socialAccountId, to);
               setMessage(res.error ?? null);
@@ -151,5 +166,110 @@ export function AccountRowActions({
       )}
       {message && <p className="mt-1 max-w-xs text-xs text-danger">{message}</p>}
     </div>
+  );
+}
+
+const NEEDS_STEP_UP = "Confirm it's you with your passkey, then try again.";
+
+/**
+ * App credentials for one network (or the media bucket) in one workspace.
+ * Write-only: fields start empty, and a blank field keeps the stored value.
+ */
+export function CredentialForm({
+  workspaceId,
+  provider,
+  label,
+  fields,
+  isSet,
+}: {
+  workspaceId: string;
+  provider: string;
+  label: string;
+  fields: CredentialField[];
+  isSet: boolean;
+}) {
+  const [message, setMessage] = useState<{ error?: string; ok?: string }>({});
+  const [pending, start] = useTransition();
+
+  // Reason: onSubmit, not <form action>, which resets the form even when
+  // saving fails and would throw away what was typed.
+  const save = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    start(async () => {
+      setMessage({});
+      const confirmed = await ensureStepUp();
+      if (confirmed.error) return setMessage(confirmed);
+      const values = Object.fromEntries(fields.map((f) => [f.name, String(data.get(f.name) ?? "")]));
+      const res = await saveCredentials(workspaceId, provider, values);
+      if (!res.ok) return setMessage({ error: res.error ?? NEEDS_STEP_UP });
+      form.reset();
+      setMessage({ ok: "Saved" });
+    });
+  };
+
+  const remove = () => {
+    if (!window.confirm(`Delete the ${label} app credentials? Its accounts here can't connect or refresh until you add them again.`)) {
+      return;
+    }
+    start(async () => {
+      setMessage({});
+      const confirmed = await ensureStepUp();
+      if (confirmed.error) return setMessage(confirmed);
+      const res = await deleteCredentials(workspaceId, provider);
+      setMessage(res.ok ? {} : { error: res.error ?? NEEDS_STEP_UP });
+    });
+  };
+
+  return (
+    <form onSubmit={save} className="mt-2 space-y-2" autoComplete="off">
+      {fields.map((f) => (
+        <label key={f.name} className="block text-sm font-semibold">
+          {f.label}
+          {f.type === "boolean" ? (
+            <select name={f.name} defaultValue={isSet ? "" : "false"} className="input mt-1">
+              {isSet && <option value="">Unchanged</option>}
+              <option value="false">{f.choices?.[0]}</option>
+              <option value="true">{f.choices?.[1]}</option>
+            </select>
+          ) : f.type === "textarea" ? (
+            <textarea
+              name={f.name}
+              rows={3}
+              spellCheck={false}
+              placeholder={isSet ? "Unchanged" : undefined}
+              required={!isSet}
+              className="input mt-1 font-mono text-xs"
+            />
+          ) : (
+            <input
+              name={f.name}
+              type={f.type}
+              placeholder={isSet ? "Unchanged" : undefined}
+              required={!isSet}
+              autoComplete={f.type === "password" ? "new-password" : "off"}
+              className="input mt-1"
+            />
+          )}
+          {f.help && <span className="hint mt-1 block font-normal">{f.help}</span>}
+        </label>
+      ))}
+      {provider !== "gcs" && (
+        <p className="hint">Switching to a different app means reconnecting this network&apos;s accounts.</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="btn" disabled={pending}>
+          {pending ? "Saving…" : "Save"}
+        </button>
+        {isSet && (
+          <button type="button" className="danger-btn text-sm" disabled={pending} onClick={remove}>
+            Delete
+          </button>
+        )}
+        {message.error && <span role="alert" className="text-sm text-danger">{message.error}</span>}
+        {message.ok && <span className="text-sm text-ok">{message.ok}</span>}
+      </div>
+    </form>
   );
 }

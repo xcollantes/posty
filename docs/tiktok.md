@@ -32,12 +32,10 @@ https://posty.<your-tailnet>.ts.net/api/connect/tiktok/callback
 ## 3. Copy the credentials into Posty
 
 1. On the app's page, copy the **Client key** and **Client secret**.
-2. Add them to `.env` and restart with `docker compose up -d`:
-
-   ```
-   TIKTOK_CLIENT_ID=<Client key>
-   TIKTOK_CLIENT_SECRET=<Client secret>
-   ```
+2. In Posty, open **Accounts**, then **Add app credentials** in the TikTok
+   card. Paste the **Client key** and **Client secret** and click **Save**.
+   Posty asks for your passkey first. Credentials belong to the open
+   workspace: repeat this in each workspace that uses TikTok.
 
 ## 4. Connect and test
 

@@ -5,7 +5,6 @@
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-process.env.APP_KEY ??= "test-key";
 process.env.DATABASE_URL ??= "postgres://posty:posty@localhost:5432/posty";
 
 let cookie: string | undefined;
@@ -13,8 +12,8 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => (cookie ? { 
 
 const { db, schema } = await import("@/lib/db");
 const { activeWorkspaceId } = await import("@/lib/workspaces");
-const { encrypt } = await import("@/lib/crypto");
-const { moveAccountTo, saveConnected } = await import("@/lib/accounts");
+const { encryptFor, tokenAad } = await import("@/lib/vault");
+const { moveAccountTo, saveConnected, toAccount } = await import("@/lib/accounts");
 const { publishedWithMetrics } = await import("@/lib/analytics");
 const { createIdeaGroup, ideaPostInput, listIdeaGroups, listIdeas, saveIdea } = await import("@/lib/ideas");
 const { nextQueueSlot, retryFailedTargets, savePostAs, tagIdsFor } = await import("@/lib/posts");
@@ -28,10 +27,21 @@ async function makeWorkspace(name: string) {
   return row.workspaceId;
 }
 
-async function makeAccount(workspaceId: string, id: string) {
+async function makeAccount(workspaceId: string, id: string, meta: Record<string, unknown> = {}) {
+  const providerAccountId = `ws-test-${id}`;
+  const seal = (field: "access" | "refresh") => encryptFor(workspaceId, tokenAad("mastodon", providerAccountId, field), "t");
   const [row] = await db
     .insert(schema.socialAccounts)
-    .values({ workspaceId, network: "mastodon", providerAccountId: `ws-test-${id}`, name: id, accessTokenEnc: encrypt("t") })
+    .values({
+      workspaceId,
+      network: "mastodon",
+      providerAccountId,
+      name: id,
+      accessTokenEnc: await seal("access"),
+      refreshTokenEnc: await seal("refresh"),
+      expiresAt: new Date(Date.now() + 3_600_000),
+      meta,
+    })
     .returning();
   return row.socialAccountId;
 }
@@ -232,6 +242,21 @@ describe.runIf(reachable)("workspaces", () => {
       expect(await moveAccountTo(id, b)).toEqual({});
       const [row] = await db.select().from(schema.socialAccounts).where(eq(schema.socialAccounts.socialAccountId, id));
       expect(row.workspaceId).toBe(b);
+    });
+
+    it("deletes its tokens and app password, so it must be reconnected", async () => {
+      const id = await makeAccount(a, "sealed", { appPasswordEnc: "v1.x", handle: "me.bsky.social" });
+      expect(await moveAccountTo(id, b)).toEqual({});
+      const [row] = await db.select().from(schema.socialAccounts).where(eq(schema.socialAccounts.socialAccountId, id));
+      expect(row).toMatchObject({
+        workspaceId: b,
+        accessTokenEnc: null,
+        refreshTokenEnc: null,
+        expiresAt: null,
+        needsReconnect: true,
+        meta: { handle: "me.bsky.social" },
+      });
+      await expect(toAccount(row)).rejects.toMatchObject({ reconnect: true });
     });
 
     it("keeps history with the old workspace, and retry skips the moved account", async () => {

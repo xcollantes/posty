@@ -1,6 +1,6 @@
 import { openAsBlob } from "node:fs";
-import { decrypt, encrypt, pkceChallenge } from "@/lib/crypto";
-import { getSetting, setSetting } from "@/lib/settings";
+import { pkceChallenge } from "@/lib/crypto";
+import { getCredential, saveCredential } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
 import { fetchJson, NetworkError, pollUntil, request, url } from "./http";
 import type { Network } from "./types";
@@ -8,7 +8,7 @@ import type { Network } from "./types";
 // read:accounts (not `profile`) so instances older than 4.3 still work.
 const SCOPES = "read:accounts read:statuses write:statuses write:media";
 
-type AppCreds = { clientId: string; clientSecretEnc: string };
+type MastodonApp = { clientId: string; clientSecret: string; redirectUri: string };
 
 function normalizeInstance(input: string): string {
   const raw = input.trim().replace(/^@?[^@]+@/, ""); // accept user@host
@@ -17,17 +17,21 @@ function normalizeInstance(input: string): string {
   return u.origin;
 }
 
-/** Register (once per instance + redirect URI) the dynamic OAuth app. */
-async function appFor(instance: string, redirectUri: string): Promise<{ clientId: string; clientSecret: string }> {
-  const key = `mastodon:${instance}:${redirectUri}`;
-  const saved = await getSetting<AppCreds>(key);
-  if (saved) return { clientId: saved.clientId, clientSecret: decrypt(saved.clientSecretEnc) };
+/**
+ * The workspace's dynamic OAuth app on this instance, registered on first
+ * use and again whenever the redirect URI (APP_URL) changes.
+ */
+async function appFor(workspaceId: string, instance: string, redirectUri: string): Promise<MastodonApp> {
+  const provider = `mastodon:${instance}`;
+  const saved = await getCredential<MastodonApp>(workspaceId, provider);
+  if (saved?.redirectUri === redirectUri) return saved;
   const app = await fetchJson<{ client_id: string; client_secret: string }>(`${instance}/api/v1/apps`, {
     method: "POST",
     json: { client_name: "Posty", redirect_uris: redirectUri, scopes: SCOPES, website: "https://github.com" },
   });
-  await setSetting(key, { clientId: app.client_id, clientSecretEnc: encrypt(app.client_secret) });
-  return { clientId: app.client_id, clientSecret: app.client_secret };
+  const registered = { clientId: app.client_id, clientSecret: app.client_secret, redirectUri };
+  await saveCredential(workspaceId, provider, registered, null, "register");
+  return registered;
 }
 
 type Status = { id: string; url: string; favourites_count?: number; reblogs_count?: number; replies_count?: number };
@@ -40,7 +44,7 @@ export const mastodon: Network = {
     preFields: [{ name: "instance", label: "Instance", placeholder: "mastodon.social" }],
     async authorize(ctx, input) {
       const instance = normalizeInstance(input.instance ?? "");
-      const { clientId } = await appFor(instance, ctx.redirectUri);
+      const { clientId } = await appFor(ctx.workspaceId, instance, ctx.redirectUri);
       return {
         url: url(`${instance}/oauth/authorize`, {
           response_type: "code",
@@ -57,7 +61,7 @@ export const mastodon: Network = {
     },
     async exchange(ctx) {
       const instance = ctx.data.instance;
-      const { clientId, clientSecret } = await appFor(instance, ctx.redirectUri);
+      const { clientId, clientSecret } = await appFor(ctx.workspaceId, instance, ctx.redirectUri);
       const token = await fetchJson<{ access_token: string }>(`${instance}/oauth/token`, {
         method: "POST",
         form: {

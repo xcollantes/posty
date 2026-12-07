@@ -1,4 +1,4 @@
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -62,4 +62,39 @@ export async function requireUser(): Promise<CurrentUser> {
   const user = await getUser();
   if (!user) redirect("/login");
   return user;
+}
+
+/** The current session's id (sha256 of its cookie), or null. */
+async function sessionId(): Promise<string | null> {
+  const token = (await cookies()).get(COOKIE)?.value;
+  return token ? sha256(token) : null;
+}
+
+/**
+ * True when this session confirmed a passkey in the last 5 minutes. Uses
+ * the DB clock, like markStepUp, so app and DB clocks can't disagree.
+ */
+export async function stepUpFresh(): Promise<boolean> {
+  const id = await sessionId();
+  if (!id) return false;
+  const [row] = await db
+    .select({ id: schema.sessions.sessionId })
+    .from(schema.sessions)
+    .where(
+      and(
+        eq(schema.sessions.sessionId, id),
+        gt(schema.sessions.expiresAt, sql`now()`),
+        gt(schema.sessions.verifiedAt, sql`now() - interval '5 minutes'`),
+      ),
+    );
+  return Boolean(row);
+}
+
+/**
+ * Record a passkey check on this session only. Sign-in doesn't count:
+ * restartSessions makes sessions without one.
+ */
+export async function markStepUp() {
+  const id = await sessionId();
+  if (id) await db.update(schema.sessions).set({ verifiedAt: sql`now()` }).where(eq(schema.sessions.sessionId, id));
 }

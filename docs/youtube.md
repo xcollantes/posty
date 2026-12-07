@@ -46,12 +46,10 @@ the app isn't verified; that's expected for a personal app.
    ```
 
 4. Click **Create** and copy the **Client ID** and **Client secret**.
-5. Add them to `.env` and restart with `docker compose up -d`:
-
-   ```
-   YOUTUBE_CLIENT_ID=<Client ID>
-   YOUTUBE_CLIENT_SECRET=<Client secret>
-   ```
+5. In Posty, open **Accounts**, then **Add app credentials** in the YouTube
+   card. Paste the **Client ID** and **Client secret** and click **Save**.
+   Posty asks for your passkey first. Credentials belong to the open
+   workspace: repeat this in each workspace that uses YouTube.
 
 ## 4. Connect and test
 

@@ -39,15 +39,14 @@ Instagram, Threads and Facebook video also need the
 
    The redirect happens in your browser, so a host only your tailnet can
    reach works fine.
-3. **Copy the app's ID and secret into `.env`** as `<NETWORK>_CLIENT_ID` and
-   `<NETWORK>_CLIENT_SECRET`, then restart:
+3. **Paste the app's ID and secret into Posty**: on the Accounts page, open
+   **Add app credentials** in the network's card and click **Save**. Posty
+   asks for your passkey first, stores them encrypted and never shows them
+   again. They belong to the open workspace, so each company can use its own
+   app; repeat this in every workspace that uses the network.
 
-   ```bash
-   docker compose up -d
-   ```
-
-   Until both are set, the network's card on the Accounts page says which
-   keys to add.
+   The **Connect** button appears once they're saved. Switching a workspace
+   to a different app later means reconnecting that network's accounts.
 4. **Click Connect** on the Accounts page and approve access.
 
 API details in these guides were checked against each network's docs on

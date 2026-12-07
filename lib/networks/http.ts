@@ -103,13 +103,3 @@ export const basicAuth = (id: string, secret: string) =>
 
 export const secondsFromNow = (s: number | undefined | null) =>
   s ? new Date(Date.now() + Number(s) * 1000) : null;
-
-/** OAuth client credentials from env, e.g. creds("FACEBOOK") → FACEBOOK_CLIENT_ID/SECRET. */
-export function creds(prefix: string): { clientId: string; clientSecret: string } {
-  const clientId = process.env[`${prefix}_CLIENT_ID`];
-  const clientSecret = process.env[`${prefix}_CLIENT_SECRET`];
-  if (!clientId || !clientSecret) {
-    throw new NetworkError(`Set ${prefix}_CLIENT_ID and ${prefix}_CLIENT_SECRET in .env (see docs/networks.md)`);
-  }
-  return { clientId, clientSecret };
-}

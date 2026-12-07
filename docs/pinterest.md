@@ -38,19 +38,14 @@ to terms](images/pinterest-account-setup.png)
    ```
 
 3. Copy the **App id** and **App secret key**.
-4. Add them to `.env` and restart with `docker compose up -d`:
-
-   ```
-   PINTEREST_CLIENT_ID=<App id>
-   PINTEREST_CLIENT_SECRET=<App secret key>
-   ```
+4. In Posty, open **Accounts**, then **Add app credentials** in the
+   Pinterest card. Paste the **App id** and **App secret key** and click
+   **Save**. Posty asks for your passkey first. Credentials belong to the
+   open workspace: repeat this in each workspace that uses Pinterest.
 
    Trial apps may also need the sandbox API. If connecting works but
-   posting fails, add this line too (this path is untested):
-
-   ```
-   PINTEREST_API_BASE=https://api-sandbox.pinterest.com/v5
-   ```
+   posting fails, set **API** to **Sandbox** there (this path is
+   untested).
 
 ## 4. Connect and test
 

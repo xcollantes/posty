@@ -1,8 +1,8 @@
 import { openAsBlob } from "node:fs";
 import sharp from "sharp";
-import { decrypt, encrypt } from "@/lib/crypto";
 import type { MediaItem } from "@/lib/media";
 import { fetchOpenGraph } from "@/lib/og";
+import { decryptFor, encryptFor, tokenAad } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
 import { fetchJson, NetworkError, pollUntil } from "./http";
 import type { Account, Network, Part, PublishResult, TokenSet } from "./types";
@@ -195,7 +195,7 @@ export const bluesky: Network = {
       },
       { name: "service", label: "PDS / server (optional)", type: "url", placeholder: DEFAULT_SERVICE },
     ],
-    async verify(input) {
+    async verify(input, workspaceId) {
       const service = (input.service?.trim() || DEFAULT_SERVICE).replace(/\/$/, "");
       const handle = input.handle.trim().replace(/^@/, "");
       const s = await createSession(service, handle, input.password.trim());
@@ -211,7 +211,12 @@ export const bluesky: Network = {
           username: s.handle,
           avatarUrl: profile.avatar,
           ...sessionTokens(s),
-          meta: { pds, service, handle: s.handle, appPasswordEnc: encrypt(input.password.trim()) },
+          meta: {
+            pds,
+            service,
+            handle: s.handle,
+            appPasswordEnc: await encryptFor(workspaceId, tokenAad("bluesky", s.did, "app-password"), input.password.trim()),
+          },
         },
       ];
     },
@@ -227,7 +232,12 @@ export const bluesky: Network = {
       return sessionTokens(s);
     } catch {
       // Refresh token expired (90 days unused): log in again with the stored app password.
-      const s = await createSession(String(acct.meta.service), String(acct.meta.handle), decrypt(String(acct.meta.appPasswordEnc)));
+      const password = await decryptFor(
+        acct.workspaceId,
+        tokenAad("bluesky", acct.providerAccountId, "app-password"),
+        String(acct.meta.appPasswordEnc),
+      );
+      const s = await createSession(String(acct.meta.service), String(acct.meta.handle), password);
       return sessionTokens(s);
     }
   },

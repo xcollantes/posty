@@ -3,8 +3,9 @@ import { open } from "node:fs/promises";
 import sharp from "sharp";
 import { pkceChallenge } from "@/lib/crypto";
 import type { MediaItem } from "@/lib/media";
+import { appCreds } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
-import { basicAuth, creds, fetchJson, NetworkError, pollUntil, secondsFromNow, sleep, url } from "./http";
+import { basicAuth, fetchJson, NetworkError, pollUntil, secondsFromNow, sleep, url } from "./http";
 import type { Account, Network, TokenSet } from "./types";
 
 const API = "https://api.x.com/2";
@@ -16,8 +17,8 @@ type Token = { access_token: string; refresh_token?: string; expires_in?: number
 type ProcessingInfo = { state?: string; check_after_secs?: number; error?: { message?: string } };
 type MediaRes = { data?: { id?: string; processing_info?: ProcessingInfo }; id?: string; processing_info?: ProcessingInfo };
 
-async function token(form: Record<string, string>): Promise<Token> {
-  const { clientId, clientSecret } = creds("X");
+async function token(workspaceId: string, form: Record<string, string>): Promise<Token> {
+  const { clientId, clientSecret } = await appCreds(workspaceId, "x");
   return fetchJson<Token>(`${API}/oauth2/token`, {
     method: "POST",
     headers: { Authorization: basicAuth(clientId, clientSecret) },
@@ -114,7 +115,7 @@ export const x: Network = {
       return {
         url: url("https://x.com/i/oauth2/authorize", {
           response_type: "code",
-          client_id: creds("X").clientId,
+          client_id: (await appCreds(ctx.workspaceId, "x")).clientId,
           redirect_uri: ctx.redirectUri,
           scope: SCOPES,
           state: ctx.state,
@@ -125,7 +126,7 @@ export const x: Network = {
     },
     async exchange(ctx) {
       // Reason: X auth codes expire after 30s, so exchange before anything else.
-      const t = await token({
+      const t = await token(ctx.workspaceId, {
         grant_type: "authorization_code",
         code: ctx.code,
         redirect_uri: ctx.redirectUri,
@@ -151,7 +152,7 @@ export const x: Network = {
 
   async refresh(acct) {
     // X rotates refresh tokens: the old one is dead once this returns.
-    return tokenSet(await token({ grant_type: "refresh_token", refresh_token: acct.refreshToken ?? "" }));
+    return tokenSet(await token(acct.workspaceId, { grant_type: "refresh_token", refresh_token: acct.refreshToken ?? "" }));
   },
 
   async publish(acct, part, ctx) {

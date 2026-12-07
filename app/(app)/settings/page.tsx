@@ -93,7 +93,7 @@ export default async function SettingsPage() {
 
         <Card
           title="Workspaces"
-          hint="One per company. Each has its own accounts, posts, ideas, media, tags, snippets and queue."
+          hint="One per company. Each has its own accounts, posts, ideas, media, tags, snippets, queue and app credentials. Changing a network's app means reconnecting that network's accounts."
           flush
         >
           <ul className="divide-y divide-line">
@@ -119,7 +119,7 @@ export default async function SettingsPage() {
                       action={deleteWorkspace.bind(null, w.workspaceId)}
                       label={<Trash2 className="size-4" />}
                       title={`Delete ${w.name}`}
-                      confirm={`Delete the workspace "${w.name}"? Its tags, snippets and queue times go with it.`}
+                      confirm={`Delete the workspace "${w.name}"? Its tags, snippets, queue times and app credentials go with it, and the credentials can't be recovered.`}
                       className="icon-btn icon-btn-danger"
                     />
                   )}
@@ -147,7 +147,7 @@ export default async function SettingsPage() {
                   {u.name && <p className="truncate text-sm text-muted">{u.email}</p>}
                   {!enrolled.has(u.userId) && (
                     // Only until their first passkey; newSignInLink enforces it.
-                    <ActionForm action={newSignInLink.bind(null, u.userId)} submitLabel="New sign-in link" className="mt-2" />
+                    <ActionForm action={newSignInLink.bind(null, u.userId)} submitLabel="New sign-in link" className="mt-2" stepUp />
                   )}
                 </div>
                 {u.userId === me.userId ? (
@@ -167,7 +167,7 @@ export default async function SettingsPage() {
         </Card>
 
         <Card title="Add a user" hint="You get a one-time link to send them. They create a passkey with it.">
-          <ActionForm action={createUser} submitLabel="Add user" className="space-y-4">
+          <ActionForm action={createUser} submitLabel="Add user" className="space-y-4" stepUp>
             <label className="block text-sm font-semibold">
               Name
               <input name="name" className="input mt-1.5" />

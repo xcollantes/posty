@@ -8,6 +8,7 @@ services:
     ports:
       - "127.0.0.1:3000:3000" # localhost only
     env_file: .env
+    secrets: [app_key] # /run/secrets/app_key, the default APP_KEY_FILE
     environment:
       HOSTNAME: 0.0.0.0
       APP_URL: ${APP_URL:-http://localhost:3000}
@@ -32,6 +33,7 @@ services:
     image: posty:latest
     command: ["node", "dist/worker.mjs"]
     env_file: .env
+    secrets: [app_key]
     environment:
       APP_URL: ${APP_URL:-http://localhost:3000}
       PUBLIC_MEDIA_URL: ${PUBLIC_MEDIA_URL:-http://localhost:3000}
@@ -39,8 +41,6 @@ services:
       MEDIA_DIR: /data/media
     volumes:
       - media:/data/media
-      # GCS key for signed media URLs (GOOGLE_APPLICATION_CREDENTIALS).
-      - ./secrets:/app/secrets:ro
     depends_on:
       app:
         condition: service_healthy
@@ -63,3 +63,7 @@ services:
 volumes:
   pgdata-local:
   media:
+
+secrets:
+  app_key:
+    file: ./secrets/app_key # openssl rand -base64 32 > secrets/app_key

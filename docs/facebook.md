@@ -1,8 +1,8 @@
 # Connecting Facebook Pages
 
 Posty posts to Facebook **Pages**, not personal profiles, through a Meta
-developer app that you own. You create the app once, copy its ID and secret
-into `.env`, and then connect as many Pages as you manage.
+developer app that you own. You create the app once, paste its ID and
+secret into Posty, and then connect as many Pages as you manage.
 
 Instagram uses a separate app with Unified login, so don't add any
 Instagram use case here. See [Instagram](instagram.md).
@@ -67,17 +67,13 @@ URL](images/meta-app-settings.png)
 
 1. On the same **App settings** → **Basic** page, copy the **App ID**.
    Click **Show** next to **App secret** and copy it too.
-2. Add both to `.env`:
+2. In Posty, open **Accounts**, then **Add app credentials** in the Facebook
+   Page card. Paste the **App ID** and **App secret** and click **Save**.
+   Posty asks for your passkey first.
 
-   ```
-   FACEBOOK_CLIENT_ID=<App ID>
-   FACEBOOK_CLIENT_SECRET=<App secret>
-   ```
-
-3. Restart with `docker compose up -d`.
-
-Until both are set, the Facebook Page card on the Accounts page says "Add
-FACEBOOK_CLIENT_ID and FACEBOOK_CLIENT_SECRET to .env, then restart."
+Credentials belong to the open workspace: repeat step 2 in each workspace
+that posts to Facebook. Until they're saved, the card shows no Connect
+button.
 
 Posty calls Graph API v26.0 explicitly, so the app's default API version
 under **App settings** → **Advanced** doesn't matter.
@@ -139,9 +135,9 @@ first.
 ## Limits
 
 - 30 API-published Reels per Page per day.
-- Meta fetches videos, reels and video stories by URL, so set `GCS_BUCKET`
-  first (see [media-bucket.md](media-bucket.md)). Photos are uploaded
-  directly and don't need it.
+- Meta fetches videos, reels and video stories by URL, so set up the
+  workspace's media bucket first (see [media-bucket.md](media-bucket.md)).
+  Photos are uploaded directly and don't need it.
 
 ## Troubleshooting
 
