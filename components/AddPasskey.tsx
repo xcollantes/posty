@@ -4,24 +4,9 @@ import { KeyRound } from "lucide-react";
 import { useState, useTransition } from "react";
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { passkeyRegister, passkeyRegisterOptions } from "@/app/actions/library";
+import { assertPasskeys, ensureStepUp, passkeyError } from "@/components/StepUp";
 
 type Message = { error?: string; ok?: string };
-
-/** The JSON helpers shipped in Chrome 129, Firefox 119 and Safari 18.4. */
-export function assertPasskeys() {
-  if (typeof PublicKeyCredential === "undefined" || !("parseCreationOptionsFromJSON" in PublicKeyCredential)) {
-    throw new Error("This browser doesn't support passkeys. Update it or try another one.");
-  }
-}
-
-/** A readable message for a failed navigator.credentials call. */
-export function passkeyError(e: unknown): string {
-  if (e instanceof DOMException && e.name === "NotAllowedError") return "Cancelled, or the passkey prompt timed out.";
-  if (e instanceof DOMException && e.name === "InvalidStateError") {
-    return "This device already has a Posty passkey for this account.";
-  }
-  return e instanceof Error ? e.message : "Something went wrong. Try again.";
-}
 
 /** Creates a passkey for the signed-in user, or for a sign-in link's user. */
 export function AddPasskey({ token, label = "Add a passkey" }: { token?: string; label?: string }) {
@@ -34,6 +19,11 @@ export function AddPasskey({ token, label = "Add a passkey" }: { token?: string;
       let response: RegistrationResponseJSON;
       try {
         assertPasskeys();
+        // A sign-in link is its own proof; signed in, confirm it's you first.
+        if (!token) {
+          const confirmed = await ensureStepUp();
+          if (confirmed.error) return setMessage(confirmed);
+        }
         const { options, error } = await passkeyRegisterOptions(token);
         if (!options) return setMessage({ error });
         const cred = (await navigator.credentials.create({

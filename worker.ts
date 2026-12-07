@@ -2,6 +2,7 @@
  * Background worker: publishes due posts, recovers stuck ones, keeps
  * tokens fresh and collects metrics. Run with `node dist/worker.js`.
  */
+import { keyFor } from "@/lib/crypto";
 import { getSetting, setSetting } from "@/lib/settings";
 import { claimDue, failMissed, failStuck, log, metricsSweep, publishTarget, refreshSweep } from "@/lib/publisher";
 
@@ -34,6 +35,7 @@ async function tick() {
 }
 
 async function main() {
+  keyFor("wrap"); // fail fast on a missing or short APP_KEY_FILE
   log("worker started");
   while (!stopping) {
     await tick().catch((e) => log(`tick error: ${(e as Error).stack ?? e}`));

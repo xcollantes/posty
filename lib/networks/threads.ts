@@ -1,8 +1,9 @@
 import { fetchUrl } from "@/lib/gcs";
 import type { MediaItem } from "@/lib/media";
+import { appCreds } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
 import { metaFetch } from "./facebook";
-import { creds, NetworkError, pollUntil, secondsFromNow, url } from "./http";
+import { NetworkError, pollUntil, secondsFromNow, url } from "./http";
 import type { Account, Network, PublishResult } from "./types";
 
 const TH = "https://graph.threads.com";
@@ -45,10 +46,10 @@ async function publishContainer(acct: Account, creationId: string): Promise<Publ
   return { id, url: permalink ?? `https://www.threads.com/@${acct.username ?? ""}` };
 }
 
-const source = async (m: MediaItem): Promise<Params> =>
+const source = async (acct: Account, m: MediaItem): Promise<Params> =>
   m.kind === "video"
-    ? { media_type: "VIDEO", video_url: await fetchUrl(m), alt_text: m.altText || undefined }
-    : { media_type: "IMAGE", image_url: await fetchUrl(m), alt_text: m.altText || undefined };
+    ? { media_type: "VIDEO", video_url: await fetchUrl(acct.workspaceId, m), alt_text: m.altText || undefined }
+    : { media_type: "IMAGE", image_url: await fetchUrl(acct.workspaceId, m), alt_text: m.altText || undefined };
 
 export const threads: Network = {
   id: "threads",
@@ -56,7 +57,7 @@ export const threads: Network = {
   connect: {
     kind: "oauth",
     async authorize(ctx) {
-      const { clientId } = creds("THREADS");
+      const { clientId } = await appCreds(ctx.workspaceId, "threads");
       return {
         url: url("https://threads.com/oauth/authorize", {
           client_id: clientId,
@@ -68,7 +69,7 @@ export const threads: Network = {
       };
     },
     async exchange(ctx) {
-      const { clientId, clientSecret } = creds("THREADS");
+      const { clientId, clientSecret } = await appCreds(ctx.workspaceId, "threads");
       const short = await metaFetch<{ access_token: string }>(`${TH}/oauth/access_token`, {
         method: "POST",
         form: {
@@ -114,9 +115,9 @@ export const threads: Network = {
     const { media, text } = part;
     let params: Params;
     if (!media.length) params = { media_type: "TEXT", text };
-    else if (media.length === 1) params = { ...(await source(media[0])), text };
+    else if (media.length === 1) params = { ...(await source(acct, media[0])), text };
     else {
-      const children = await Promise.all(media.map(async (m) => container(acct, { ...(await source(m)), is_carousel_item: "true" })));
+      const children = await Promise.all(media.map(async (m) => container(acct, { ...(await source(acct, m)), is_carousel_item: "true" })));
       params = { media_type: "CAROUSEL", children: children.join(","), text };
     }
     return publishContainer(acct, await container(acct, { ...params, reply_to_id: ctx.replyTo?.parent.id }));

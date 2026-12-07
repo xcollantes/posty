@@ -5,7 +5,6 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-process.env.APP_KEY ??= "test-key";
 process.env.DATABASE_URL ??= "postgres://posty:posty@localhost:5432/posty";
 
 // A fake thread-capable network whose behaviour each test scripts.
@@ -27,7 +26,7 @@ vi.mock("@/lib/networks", async () => {
 });
 
 const { db, schema } = await import("@/lib/db");
-const { encrypt } = await import("@/lib/crypto");
+const { encryptFor, tokenAad } = await import("@/lib/vault");
 const { NetworkError } = await import("@/lib/networks/http");
 const { claimDue, failMissed, failStuck, publishTarget } = await import("@/lib/publisher");
 
@@ -35,6 +34,15 @@ const reachable = await db.execute(sql`select 1`).then(() => true, () => false);
 
 let accountId = "";
 let workspaceId = "";
+
+async function makeAccount(providerAccountId: string, name: string) {
+  const accessTokenEnc = await encryptFor(workspaceId, tokenAad("mastodon", providerAccountId, "access"), "token");
+  const [a] = await db
+    .insert(schema.socialAccounts)
+    .values({ workspaceId, network: "mastodon", providerAccountId, name, accessTokenEnc })
+    .returning();
+  return a.socialAccountId;
+}
 
 async function makePost(texts: string[], accounts = 1) {
   const [post] = await db
@@ -48,15 +56,7 @@ async function makePost(texts: string[], accounts = 1) {
     .returning();
   const ids: string[] = [];
   for (let i = 0; i < accounts; i++) {
-    const acct =
-      i === 0
-        ? accountId
-        : (
-            await db
-              .insert(schema.socialAccounts)
-              .values({ workspaceId, network: "mastodon", providerAccountId: `extra-${crypto.randomUUID()}`, name: "Extra", accessTokenEnc: encrypt("t") })
-              .returning()
-          )[0].socialAccountId;
+    const acct = i === 0 ? accountId : await makeAccount(`extra-${crypto.randomUUID()}`, "Extra");
     const [t] = await db.insert(schema.postTargets).values({ postId: post.postId, socialAccountId: acct }).returning();
     ids.push(t.postTargetId);
   }
@@ -70,11 +70,7 @@ const post = async (id: string) => (await db.select().from(schema.posts).where(e
 describe.skipIf(!reachable)("publisher", () => {
   beforeAll(async () => {
     [{ workspaceId }] = await db.select().from(schema.workspaces).limit(1);
-    const [a] = await db
-      .insert(schema.socialAccounts)
-      .values({ workspaceId, network: "mastodon", providerAccountId: `test-${crypto.randomUUID()}`, name: "Test", accessTokenEnc: encrypt("token") })
-      .returning();
-    accountId = a.socialAccountId;
+    accountId = await makeAccount(`test-${crypto.randomUUID()}`, "Test");
   });
 
   beforeEach(async () => {

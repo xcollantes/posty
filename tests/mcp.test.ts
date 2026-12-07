@@ -5,13 +5,12 @@
 import { eq, inArray, like, or, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-process.env.APP_KEY ??= "test-key";
 process.env.DATABASE_URL ??= "postgres://posty:posty@localhost:5432/posty";
 process.env.MCP_TOKEN = "test-token";
 process.env.ADMIN_EMAIL = "mcp-test@example.test";
 
 const { db, schema } = await import("@/lib/db");
-const { encrypt } = await import("@/lib/crypto");
+const { deleteCredential, encryptFor, saveCredential, tokenAad } = await import("@/lib/vault");
 const { readUploadGrant } = await import("@/lib/media");
 const { POST } = await import("@/app/api/mcp/route");
 
@@ -78,7 +77,7 @@ describe.runIf(reachable)("MCP tools", () => {
         network,
         providerAccountId: `mcp-test-${id}`,
         name: `MCP ${network}`,
-        accessTokenEnc: encrypt("secret-access-token"),
+        accessTokenEnc: await encryptFor(workspaceId, tokenAad(network, `mcp-test-${id}`, "access"), "secret-access-token"),
         meta: { ...meta },
       })
       .returning();
@@ -192,6 +191,17 @@ describe.runIf(reachable)("MCP tools", () => {
       expect(m.limits.threads).toBe(true);
       const p = accounts.find((a) => a.accountId === pinterest);
       expect(p.options.find((o: any) => o.key === "boardId").choices).toEqual([{ value: "b1", label: "Recipes" }]);
+    });
+
+    it("never returns the workspace's app credentials", async () => {
+      await saveCredential(workspaceId, "x", { clientId: "mcp-cred-id", clientSecret: "mcp-cred-key" }, null);
+      try {
+        for (const tool of ["list_workspaces", "list_accounts"]) {
+          expect((await call(tool)).text).not.toMatch(/mcp-cred|v1\./);
+        }
+      } finally {
+        await deleteCredential(workspaceId, "x", null);
+      }
     });
   });
 

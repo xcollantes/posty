@@ -20,11 +20,6 @@ const json = (data: unknown, init: ResponseInit = {}) =>
 
 beforeAll(async () => {
   Object.assign(process.env, {
-    APP_KEY: "k".repeat(64),
-    YOUTUBE_CLIENT_ID: "yt-id",
-    YOUTUBE_CLIENT_SECRET: "yt-secret",
-    TIKTOK_CLIENT_ID: "tt-key",
-    TIKTOK_CLIENT_SECRET: "tt-secret",
     PUBLIC_MEDIA_URL: "https://media.example",
     MEDIA_DIR: os.tmpdir(),
   });
@@ -32,6 +27,11 @@ beforeAll(async () => {
   tiktokPoll.intervalMs = 0;
 });
 afterAll(() => rm(file, { force: true }));
+
+vi.mock("@/lib/vault", () => ({
+  appCreds: async (_workspaceId: string, network: string) =>
+    network === "youtube" ? { clientId: "yt-id", clientSecret: "yt-secret" } : { clientId: "tt-key", clientSecret: "tt-secret" },
+}));
 
 beforeEach(() => {
   calls = [];
@@ -60,6 +60,7 @@ const video: MediaItem = {
 };
 const acct = (username: string): Account => ({
   socialAccountId: "a1",
+  workspaceId: "ws1",
   providerAccountId: "p1",
   name: "Me",
   username,

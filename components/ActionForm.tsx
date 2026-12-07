@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { ensureStepUp } from "@/components/StepUp";
 
 type State = { error?: string; ok?: string } | undefined;
 
@@ -10,13 +11,22 @@ export function ActionForm({
   children,
   className,
   submitLabel = "Save",
+  stepUp = false,
 }: {
   action: (prev: State, form: FormData) => Promise<State>;
   children?: React.ReactNode;
   className?: string;
   submitLabel?: string;
+  /** Confirm it's you with a passkey first (the action checks it too). */
+  stepUp?: boolean;
 }) {
-  const [state, formAction, pending] = useActionState(action, undefined);
+  const [state, formAction, pending] = useActionState(async (prev: State, form: FormData): Promise<State> => {
+    if (stepUp) {
+      const confirmed = await ensureStepUp();
+      if (confirmed.error) return confirmed;
+    }
+    return action(prev, form);
+  }, undefined);
   return (
     <form action={formAction} className={className ?? "space-y-3"}>
       {children}

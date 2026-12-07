@@ -1,9 +1,9 @@
 import { openAsBlob } from "node:fs";
 import path from "node:path";
 import { pkceChallenge } from "@/lib/crypto";
+import { appCreds } from "@/lib/vault";
 import { deviantArtTags, NETWORKS } from "./catalog";
 import {
-  creds,
   fetchJson,
   type FetchOptions,
   NetworkError,
@@ -36,8 +36,11 @@ async function call<T>(target: string, opts: FetchOptions = {}): Promise<T> {
   return res;
 }
 
-async function token(form: Record<string, string>): Promise<TokenSet> {
-  const { clientId, clientSecret } = creds("DEVIANTART");
+async function token(
+  workspaceId: string,
+  form: Record<string, string>,
+): Promise<TokenSet> {
+  const { clientId, clientSecret } = await appCreds(workspaceId, "deviantart");
   const t = await call<Token>(`${OAUTH}/token`, {
     method: "POST",
     form: { ...form, client_id: clientId, client_secret: clientSecret },
@@ -59,7 +62,8 @@ export const deviantart: Network = {
       return {
         url: url(`${OAUTH}/authorize`, {
           response_type: "code",
-          client_id: creds("DEVIANTART").clientId,
+          client_id: (await appCreds(ctx.workspaceId, "deviantart"))
+            .clientId,
           redirect_uri: ctx.redirectUri,
           scope: SCOPES,
           state: ctx.state,
@@ -69,7 +73,7 @@ export const deviantart: Network = {
       };
     },
     async exchange(ctx) {
-      const t = await token({
+      const t = await token(ctx.workspaceId, {
         grant_type: "authorization_code",
         code: ctx.code,
         redirect_uri: ctx.redirectUri,
@@ -93,7 +97,7 @@ export const deviantart: Network = {
   },
 
   async refresh(acct) {
-    return token({
+    return token(acct.workspaceId, {
       grant_type: "refresh_token",
       refresh_token: acct.refreshToken ?? "",
     });

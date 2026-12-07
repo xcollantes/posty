@@ -28,6 +28,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/connect/[net
 
   try {
     const accounts = await network.connect.exchange({
+      workspaceId: saved.workspaceId,
       code,
       state: saved.state,
       codeVerifier: saved.verifier,

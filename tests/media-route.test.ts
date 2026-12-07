@@ -9,7 +9,6 @@ import { sql } from "drizzle-orm";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-process.env.APP_KEY ??= "test-key";
 process.env.DATABASE_URL ??= "postgres://posty:posty@localhost:5432/posty";
 const dir = await mkdtemp(path.join(os.tmpdir(), "posty-media-"));
 process.env.MEDIA_DIR = dir;

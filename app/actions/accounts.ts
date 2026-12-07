@@ -3,18 +3,20 @@
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { moveAccountTo, saveConnected, toAccount, withFreshToken } from "@/lib/accounts";
-import { requireUser } from "@/lib/auth";
+import { requireUser, stepUpFresh } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { networks } from "@/lib/networks";
-import type { NetworkId } from "@/lib/networks/catalog";
-import { activeWorkspaceId } from "@/lib/workspaces";
+import { isCredentialProvider, type NetworkId } from "@/lib/networks/catalog";
+import { buildCredential, deleteCredential, getCredential, saveCredential } from "@/lib/vault";
+import { activeWorkspaceId, listWorkspaces } from "@/lib/workspaces";
 
 export async function connectWithForm(networkId: string, values: Record<string, string>): Promise<{ error?: string }> {
   await requireUser();
   const network = networks[networkId as NetworkId];
   if (!network || network.connect.kind !== "form") return { error: "Unknown network" };
   try {
-    const { elsewhere } = await saveConnected(networkId, await network.connect.verify(values), await activeWorkspaceId());
+    const workspaceId = await activeWorkspaceId();
+    const { elsewhere } = await saveConnected(networkId, await network.connect.verify(values, workspaceId), workspaceId);
     revalidatePath("/accounts");
     return elsewhere ? { error: "That account is in another workspace. Switch to that workspace to move it here." } : {};
   } catch (err) {
@@ -55,7 +57,7 @@ export async function refreshAccount(socialAccountId: string): Promise<{ error?:
       .where(eq(schema.socialAccounts.socialAccountId, socialAccountId));
     if (!row) return { error: "Account not found" };
     const network = networks[row.network as NetworkId];
-    const acct = network.refresh ? await withFreshToken(socialAccountId, true) : toAccount(row);
+    const acct = network.refresh ? await withFreshToken(socialAccountId, true) : await toAccount(row);
     if (network.refreshMeta) {
       const meta = await network.refreshMeta(acct);
       await db
@@ -68,4 +70,45 @@ export async function refreshAccount(socialAccountId: string): Promise<{ error?:
   } catch (err) {
     return { error: (err as Error).message };
   }
+}
+
+type CredentialResult = { ok?: true; error?: string; stepUp?: true };
+
+/**
+ * Credential changes need a passkey check in the last 5 minutes. The page
+ * passes `workspaceId` rather than this reading the cookie, so switching
+ * workspace in another tab can't redirect a save.
+ */
+async function refuseCredentialChange(workspaceId: string): Promise<CredentialResult | null> {
+  if (!(await stepUpFresh())) return { stepUp: true };
+  if (!(await listWorkspaces()).some((w) => w.workspaceId === workspaceId)) return { error: "Unknown workspace" };
+  return null;
+}
+
+/** Save app credentials. Never returns them: the browser only learns {ok}. */
+export async function saveCredentials(
+  workspaceId: string,
+  provider: string,
+  values: Record<string, string>,
+): Promise<CredentialResult> {
+  const user = await requireUser();
+  // Reason: Mastodon registrations (mastodon:<origin>) are written by connect only.
+  if (!isCredentialProvider(provider)) return { error: "Unknown provider" };
+  const refused = await refuseCredentialChange(workspaceId);
+  if (refused) return refused;
+  const built = buildCredential(provider, values, await getCredential(workspaceId, provider));
+  if ("error" in built) return { error: built.error };
+  await saveCredential(workspaceId, provider, built.data, user.userId);
+  revalidatePath("/accounts");
+  return { ok: true };
+}
+
+export async function deleteCredentials(workspaceId: string, provider: string): Promise<CredentialResult> {
+  const user = await requireUser();
+  if (!isCredentialProvider(provider)) return { error: "Unknown provider" };
+  const refused = await refuseCredentialChange(workspaceId);
+  if (refused) return refused;
+  await deleteCredential(workspaceId, provider, user.userId);
+  revalidatePath("/accounts");
+  return { ok: true };
 }

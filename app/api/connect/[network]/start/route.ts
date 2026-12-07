@@ -16,6 +16,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/connect/[net
 
   const input = Object.fromEntries(new URL(request.url).searchParams);
   const start = {
+    workspaceId: await activeWorkspaceId(),
     state: randomToken(24),
     codeVerifier: randomToken(48),
     redirectUri: redirectUriFor(id),
@@ -26,7 +27,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/connect/[net
     (await cookies()).set(
       OAUTH_COOKIE,
       sign(
-        { state: start.state, verifier: start.codeVerifier, network: id, workspaceId: await activeWorkspaceId(), data: data ?? {} },
+        { state: start.state, verifier: start.codeVerifier, network: id, workspaceId: start.workspaceId, data: data ?? {} },
         600,
       ),
       {

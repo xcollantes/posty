@@ -347,6 +347,61 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
   },
 };
 
+export type CredentialField = {
+  name: string;
+  label: string;
+  /** password: never echoed back; boolean: a [false, true] choice of `choices`. */
+  type: "text" | "password" | "textarea" | "boolean";
+  choices?: [string, string];
+  help?: string;
+};
+
+const appKeys = (id = "Client ID", secret = "Client secret"): CredentialField[] => [
+  { name: "clientId", label: id, type: "text" },
+  { name: "clientSecret", label: secret, type: "password" },
+];
+
+/**
+ * The app credentials each workspace stores (lib/vault.ts). Write-only: the
+ * browser only ever learns whether they're set.
+ */
+export const CREDENTIALS = {
+  facebook: appKeys("App ID", "App secret"),
+  instagram: [
+    ...appKeys("App ID", "App secret"),
+    { name: "configId", label: "Configuration ID", type: "text", help: "From Facebook Login for Business → Configurations." },
+  ],
+  threads: appKeys("Threads app ID", "Threads app secret"),
+  x: appKeys("OAuth 2.0 Client ID", "OAuth 2.0 Client Secret"),
+  linkedin: appKeys(),
+  pinterest: [
+    ...appKeys("App ID", "App secret key"),
+    {
+      name: "sandbox",
+      label: "API",
+      type: "boolean",
+      choices: ["Production", "Sandbox (Trial access apps)"],
+    },
+  ],
+  youtube: appKeys(),
+  tiktok: appKeys("Client key"),
+  deviantart: appKeys("client_id", "client_secret"),
+  gcs: [
+    { name: "bucket", label: "Bucket", type: "text" },
+    {
+      name: "serviceAccountKey",
+      label: "Service account key (JSON)",
+      type: "textarea",
+      help: "Paste the whole key file. Only its email and private key are kept.",
+    },
+  ],
+} satisfies Record<string, CredentialField[]>;
+export type CredentialProvider = keyof typeof CREDENTIALS;
+/** Networks whose connect needs a developer app. */
+export type AppNetwork = Exclude<CredentialProvider, "gcs">;
+
+export const isCredentialProvider = (p: string): p is CredentialProvider => Object.hasOwn(CREDENTIALS, p);
+
 /** Character limit for an account (Mastodon instances and X Premium differ). */
 export function maxCharsFor(id: NetworkId, meta?: Record<string, unknown>): number {
   if (id === "mastodon" && typeof meta?.maxChars === "number") return meta.maxChars;

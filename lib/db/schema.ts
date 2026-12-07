@@ -45,6 +45,8 @@ export const sessions = pgTable("sessions", {
     .notNull()
     .references(() => users.userId, { onDelete: "cascade" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  // Last passkey check (step-up) in this session; credential changes need one.
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
 });
 
 /** WebAuthn credentials. Passkeys are the only way to sign in. */
@@ -79,7 +81,7 @@ export const socialAccounts = pgTable(
     name: text("name").notNull(),
     username: text("username"),
     avatar: text("avatar"), // small data: URI, so no extra file route
-    accessTokenEnc: text("access_token_enc").notNull(),
+    accessTokenEnc: text("access_token_enc"), // null once moved: reconnect needed
     refreshTokenEnc: text("refresh_token_enc"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     tokenIssuedAt: timestamp("token_issued_at", { withTimezone: true })
@@ -243,7 +245,43 @@ export const postMetrics = pgTable("post_metrics", {
   clicks: integer("clicks"),
 });
 
-/** Small key/value store, e.g. per-instance Mastodon app credentials. */
+/**
+ * Each workspace's data key, wrapped by the master key (lib/vault.ts). Its own
+ * table because workspace rows are sent to the browser. Deleting the workspace
+ * deletes the key, which makes everything it encrypted unreadable.
+ */
+export const workspaceKeys = pgTable("workspace_keys", {
+  workspaceId: uuid("workspace_id")
+    .primaryKey()
+    .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
+  wrappedDek: text("wrapped_dek").notNull(),
+  createdAt: createdAt(),
+});
+
+/** App credentials per workspace: a network id, `gcs` or `mastodon:<origin>`. */
+export const workspaceCredentials = pgTable(
+  "workspace_credentials",
+  {
+    workspaceId: workspaceId("cascade"),
+    provider: text("provider").notNull(),
+    dataEnc: text("data_enc").notNull(), // JSON, sealed with the workspace key
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid("updated_by").references(() => users.userId, { onDelete: "set null" }),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.provider] })],
+);
+
+/** Audit log of credential changes. */
+export const credentialEvents = pgTable("credential_events", {
+  credentialEventId: uuid("credential_event_id").primaryKey().defaultRandom(),
+  workspaceId: workspaceId("cascade"),
+  provider: text("provider").notNull(),
+  action: text("action").notNull(), // set | delete | import | register
+  userId: uuid("user_id").references(() => users.userId, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/** Small key/value store, e.g. one-time migration flags. */
 export const appSettings = pgTable("app_settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").$type<unknown>().notNull(),

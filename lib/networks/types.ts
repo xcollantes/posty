@@ -4,6 +4,8 @@ import type { NetworkId, NetworkInfo } from "./catalog";
 /** A connected account with decrypted tokens, as networks see it. */
 export type Account = {
   socialAccountId: string;
+  /** Whose app credentials and keys this account uses. */
+  workspaceId: string;
   providerAccountId: string;
   name: string;
   username: string | null;
@@ -61,6 +63,8 @@ export type Metrics = {
 };
 
 export type OAuthStart = {
+  /** The workspace connecting: its app credentials are used. */
+  workspaceId: string;
   state: string;
   redirectUri: string;
   /** PKCE verifier; networks that use PKCE derive the challenge from it. */
@@ -84,7 +88,7 @@ export type OAuthConnect = {
 export type FormConnect = {
   kind: "form";
   fields: { name: string; label: string; type: "text" | "password" | "url"; placeholder?: string; help?: string }[];
-  verify(input: Record<string, string>): Promise<ConnectedAccount[]>;
+  verify(input: Record<string, string>, workspaceId: string): Promise<ConnectedAccount[]>;
 };
 
 export type Network = {

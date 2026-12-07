@@ -6,13 +6,20 @@ import { threads } from "@/lib/networks/threads";
 import type { Account, OAuthConnect, PublishContext } from "@/lib/networks/types";
 
 Object.assign(process.env, {
-  APP_KEY: "test-key-test-key-test-key-test-key",
-  FACEBOOK_CLIENT_ID: "fb", FACEBOOK_CLIENT_SECRET: "fbs",
-  INSTAGRAM_CLIENT_ID: "meta-app", INSTAGRAM_CLIENT_SECRET: "meta-secret", INSTAGRAM_CONFIG_ID: "cfg1",
-  THREADS_CLIENT_ID: "th", THREADS_CLIENT_SECRET: "ths",
   PUBLIC_MEDIA_URL: "https://media.example.com",
   MEDIA_DIR: "/tmp/posty-test-media",
 });
+
+// App credentials and the media bucket come from the workspace's vault.
+const creds = vi.hoisted((): Record<string, Record<string, unknown>> => ({
+  facebook: { clientId: "fb", clientSecret: "fbs" },
+  instagram: { clientId: "meta-app", clientSecret: "meta-secret", configId: "cfg1" },
+  threads: { clientId: "th", clientSecret: "ths" },
+}));
+vi.mock("@/lib/vault", () => ({
+  appCreds: async (_workspaceId: string, network: string) => creds[network],
+  getCredential: async () => null,
+}));
 
 type Call = { method: string; url: string; body: Record<string, string>; auth: string | null };
 let calls: Call[] = [];
@@ -31,7 +38,7 @@ beforeEach(() => {
 });
 
 const acct = (id: string): Account => ({
-  socialAccountId: "sa1", providerAccountId: id, name: "Me", username: "me",
+  socialAccountId: "sa1", workspaceId: "ws1", providerAccountId: id, name: "Me", username: "me",
   accessToken: "TOKEN", refreshToken: null, expiresAt: null, tokenIssuedAt: new Date(),
   meta: {},
 });
@@ -42,7 +49,7 @@ const seq = () => calls.map((c) => `${c.method} ${new URL(c.url).pathname}`);
 
 describe("instagram connect", () => {
   const connect = instagram.connect as OAuthConnect;
-  const start = { state: "s1", redirectUri: "https://posty.test/cb", codeVerifier: "v", data: {} };
+  const start = { workspaceId: "ws1", state: "s1", redirectUri: "https://posty.test/cb", codeVerifier: "v", data: {} };
 
   it("logs in through Unified login with a config_id instead of scopes", async () => {
     const u = new URL((await connect.authorize(start, {})).url);
@@ -58,10 +65,11 @@ describe("instagram connect", () => {
     });
   });
 
-  it("names INSTAGRAM_CONFIG_ID when it's missing", async () => {
-    vi.stubEnv("INSTAGRAM_CONFIG_ID", "");
-    await expect(connect.authorize(start, {})).rejects.toThrow("INSTAGRAM_CONFIG_ID");
-    vi.unstubAllEnvs();
+  it("asks for the configuration ID when it's missing", async () => {
+    const saved = creds.instagram;
+    creds.instagram = { clientId: "meta-app", clientSecret: "meta-secret" };
+    await expect(connect.authorize(start, {})).rejects.toThrow("configuration ID");
+    creds.instagram = saved;
   });
 
   it("swaps the code with Meta app keys and adds each assigned account", async () => {

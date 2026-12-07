@@ -2,8 +2,9 @@
 // production": in "Testing", refresh tokens expire after 7 days.
 import { open } from "node:fs/promises";
 import type { MediaItem } from "@/lib/media";
+import { appCreds } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
-import { creds, fetchJson, NetworkError, request, secondsFromNow, sleep, url } from "./http";
+import { fetchJson, NetworkError, request, secondsFromNow, sleep, url } from "./http";
 import type { Network } from "./types";
 
 const SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
@@ -85,7 +86,7 @@ export const youtube: Network = {
     async authorize(ctx) {
       return {
         url: url("https://accounts.google.com/o/oauth2/v2/auth", {
-          client_id: creds("YOUTUBE").clientId,
+          client_id: (await appCreds(ctx.workspaceId, "youtube")).clientId,
           redirect_uri: ctx.redirectUri,
           response_type: "code",
           scope: SCOPES,
@@ -97,7 +98,7 @@ export const youtube: Network = {
       };
     },
     async exchange(ctx) {
-      const { clientId, clientSecret } = creds("YOUTUBE");
+      const { clientId, clientSecret } = await appCreds(ctx.workspaceId, "youtube");
       const t = await token({
         code: ctx.code,
         client_id: clientId,
@@ -122,7 +123,7 @@ export const youtube: Network = {
   },
 
   async refresh(acct) {
-    const { clientId, clientSecret } = creds("YOUTUBE");
+    const { clientId, clientSecret } = await appCreds(acct.workspaceId, "youtube");
     const t = await token({
       grant_type: "refresh_token",
       refresh_token: acct.refreshToken ?? "",

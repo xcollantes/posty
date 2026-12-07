@@ -2,8 +2,9 @@
 // verified domain). Metrics need the video.list scope, which we don't ask for.
 import { open } from "node:fs/promises";
 import type { MediaItem } from "@/lib/media";
+import { appCreds } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
-import { creds, fetchJson, NetworkError, pollUntil, secondsFromNow, url } from "./http";
+import { fetchJson, NetworkError, pollUntil, secondsFromNow, url } from "./http";
 import type { Network } from "./types";
 
 const API = "https://open.tiktokapis.com/v2";
@@ -121,7 +122,7 @@ export const tiktok: Network = {
     async authorize(ctx) {
       return {
         url: url("https://www.tiktok.com/v2/auth/authorize/", {
-          client_key: creds("TIKTOK").clientId,
+          client_key: (await appCreds(ctx.workspaceId, "tiktok")).clientId,
           scope: SCOPES,
           response_type: "code",
           redirect_uri: ctx.redirectUri,
@@ -131,7 +132,7 @@ export const tiktok: Network = {
       };
     },
     async exchange(ctx) {
-      const { clientId, clientSecret } = creds("TIKTOK");
+      const { clientId, clientSecret } = await appCreds(ctx.workspaceId, "tiktok");
       const t = await token({
         client_key: clientId,
         client_secret: clientSecret,
@@ -157,7 +158,7 @@ export const tiktok: Network = {
 
   // Refresh tokens rotate: always hand back the new one.
   async refresh(acct) {
-    const { clientId, clientSecret } = creds("TIKTOK");
+    const { clientId, clientSecret } = await appCreds(acct.workspaceId, "tiktok");
     const t = await token({
       client_key: clientId,
       client_secret: clientSecret,

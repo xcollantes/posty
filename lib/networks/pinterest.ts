@@ -2,19 +2,21 @@ import { openAsBlob } from "node:fs";
 import { readFile } from "node:fs/promises";
 import sharp from "sharp";
 import type { MediaItem } from "@/lib/media";
+import { type AppCreds, appCreds } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
-import { basicAuth, creds, fetchJson, NetworkError, pollUntil, request, secondsFromNow, url } from "./http";
+import { basicAuth, fetchJson, NetworkError, pollUntil, request, secondsFromNow, url } from "./http";
 import type { Network, Part, TokenSet } from "./types";
 
-// Trial-access apps must write to the sandbox: PINTEREST_API_BASE=https://api-sandbox.pinterest.com/v5
-const API = process.env.PINTEREST_API_BASE || "https://api.pinterest.com/v5";
+// Trial-access apps must write to the sandbox. A flag, never a typed URL, so
+// the app secret can't be sent to another host.
+const apiFor = (c: AppCreds) => (c.sandbox ? "https://api-sandbox.pinterest.com/v5" : "https://api.pinterest.com/v5");
 const SCOPES = "user_accounts:read,boards:read,boards:write,pins:read,pins:write";
 
 type Token = { access_token: string; refresh_token?: string; expires_in?: number };
 
-async function token(form: Record<string, string>): Promise<TokenSet> {
-  const { clientId, clientSecret } = creds("PINTEREST");
-  const t = await fetchJson<Token>(`${API}/oauth/token`, {
+async function token(c: AppCreds, form: Record<string, string>): Promise<TokenSet> {
+  const { clientId, clientSecret } = c;
+  const t = await fetchJson<Token>(`${apiFor(c)}/oauth/token`, {
     method: "POST",
     headers: { Authorization: basicAuth(clientId, clientSecret) },
     form,
@@ -23,12 +25,12 @@ async function token(form: Record<string, string>): Promise<TokenSet> {
   return { accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: secondsFromNow(t.expires_in) };
 }
 
-async function loadBoards(bearer: string): Promise<{ value: string; label: string }[]> {
+async function loadBoards(api: string, bearer: string): Promise<{ value: string; label: string }[]> {
   const boards: { value: string; label: string }[] = [];
   let bookmark: string | undefined;
   do {
     const page = await fetchJson<{ items: { id: string; name: string }[]; bookmark?: string | null }>(
-      url(`${API}/boards`, { page_size: 100, bookmark }),
+      url(`${api}/boards`, { page_size: 100, bookmark }),
       { bearer },
     );
     boards.push(...page.items.map((b) => ({ value: b.id, label: b.name })));
@@ -46,9 +48,9 @@ async function imageData(item: MediaItem): Promise<{ content_type: string; data:
   return { content_type: "image/jpeg", data: buf.toString("base64") };
 }
 
-async function uploadVideo(bearer: string, item: MediaItem): Promise<string> {
+async function uploadVideo(api: string, bearer: string, item: MediaItem): Promise<string> {
   const reg = await fetchJson<{ media_id: string; upload_url: string; upload_parameters: Record<string, string> }>(
-    `${API}/media`,
+    `${api}/media`,
     { method: "POST", bearer, json: { media_type: "video" } },
   );
   const form = new FormData();
@@ -58,7 +60,7 @@ async function uploadVideo(bearer: string, item: MediaItem): Promise<string> {
   await request(reg.upload_url, { method: "POST", body: form, timeoutMs: 15 * 60_000 });
   await pollUntil(
     async () => {
-      const m = await fetchJson<{ status?: string }>(`${API}/media/${reg.media_id}`, { bearer });
+      const m = await fetchJson<{ status?: string }>(`${api}/media/${reg.media_id}`, { bearer });
       if (m.status === "failed") throw new NetworkError("Pinterest video processing failed");
       return m.status === "succeeded" ? true : undefined;
     },
@@ -67,9 +69,9 @@ async function uploadVideo(bearer: string, item: MediaItem): Promise<string> {
   return reg.media_id;
 }
 
-async function mediaSource(bearer: string, part: Part): Promise<Record<string, unknown>> {
+async function mediaSource(api: string, bearer: string, part: Part): Promise<Record<string, unknown>> {
   const video = part.media.find((m) => m.kind === "video");
-  if (video) return { source_type: "video_id", media_id: await uploadVideo(bearer, video), cover_image_key_frame_time: 1 };
+  if (video) return { source_type: "video_id", media_id: await uploadVideo(api, bearer, video), cover_image_key_frame_time: 1 };
   if (part.media.length === 1) return { source_type: "image_base64", ...(await imageData(part.media[0])) };
   const items = [];
   for (const img of part.media) items.push(await imageData(img));
@@ -87,7 +89,7 @@ export const pinterest: Network = {
       return {
         url: url("https://www.pinterest.com/oauth/", {
           response_type: "code",
-          client_id: creds("PINTEREST").clientId,
+          client_id: (await appCreds(ctx.workspaceId, "pinterest")).clientId,
           redirect_uri: ctx.redirectUri,
           scope: SCOPES,
           state: ctx.state,
@@ -95,9 +97,10 @@ export const pinterest: Network = {
       };
     },
     async exchange(ctx) {
-      const t = await token({ grant_type: "authorization_code", code: ctx.code, redirect_uri: ctx.redirectUri });
+      const c = await appCreds(ctx.workspaceId, "pinterest");
+      const t = await token(c, { grant_type: "authorization_code", code: ctx.code, redirect_uri: ctx.redirectUri });
       const me = await fetchJson<{ id?: string; username: string; profile_image?: string; business_name?: string }>(
-        `${API}/user_account`,
+        `${apiFor(c)}/user_account`,
         { bearer: t.accessToken },
       );
       return [
@@ -107,24 +110,29 @@ export const pinterest: Network = {
           username: me.username,
           avatarUrl: me.profile_image,
           ...t,
-          meta: { boards: await loadBoards(t.accessToken) },
+          meta: { boards: await loadBoards(apiFor(c), t.accessToken) },
         },
       ];
     },
   },
 
   async refresh(acct) {
-    return token({ grant_type: "refresh_token", refresh_token: acct.refreshToken ?? "" });
+    return token(await appCreds(acct.workspaceId, "pinterest"), {
+      grant_type: "refresh_token",
+      refresh_token: acct.refreshToken ?? "",
+    });
   },
 
   async refreshMeta(acct) {
-    return { ...acct.meta, boards: await loadBoards(acct.accessToken) };
+    const api = apiFor(await appCreds(acct.workspaceId, "pinterest"));
+    return { ...acct.meta, boards: await loadBoards(api, acct.accessToken) };
   },
 
   async publish(acct, part, ctx) {
     const boardId = ctx.options.boardId?.trim();
     if (!boardId) throw new NetworkError("Choose a Pinterest board");
-    const pin = await fetchJson<{ id: string }>(`${API}/pins`, {
+    const api = apiFor(await appCreds(acct.workspaceId, "pinterest"));
+    const pin = await fetchJson<{ id: string }>(`${api}/pins`, {
       method: "POST",
       bearer: acct.accessToken,
       json: {
@@ -133,7 +141,7 @@ export const pinterest: Network = {
         description: part.text,
         link: ctx.options.link || undefined,
         alt_text: part.media.find((m) => m.kind === "image")?.altText || undefined,
-        media_source: await mediaSource(acct.accessToken, part),
+        media_source: await mediaSource(api, acct.accessToken, part),
       },
       final: true,
     });
@@ -145,8 +153,9 @@ export const pinterest: Network = {
     const start = new Date(end.getTime() - 30 * 86_400_000);
     type Daily = { metrics?: Record<string, number> };
     type Res = { all?: { lifetime_metrics?: Record<string, number>; daily_metrics?: Daily[] } };
+    const api = apiFor(await appCreds(acct.workspaceId, "pinterest"));
     const res = await fetchJson<Res>(
-      url(`${API}/pins/${id}/analytics`, {
+      url(`${api}/pins/${id}/analytics`, {
         start_date: day(start),
         end_date: day(end),
         metric_types: "IMPRESSION,SAVE,PIN_CLICK,OUTBOUND_CLICK",

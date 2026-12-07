@@ -1,8 +1,9 @@
 import { openAsBlob } from "node:fs";
 import { fetchUrl } from "@/lib/gcs";
 import type { MediaItem } from "@/lib/media";
+import { appCreds } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
-import { creds, type FetchOptions, fetchJson, NetworkError, url } from "./http";
+import { type FetchOptions, fetchJson, NetworkError, url } from "./http";
 import type { Account, Network, PublishResult } from "./types";
 
 export const GRAPH = "https://graph.facebook.com/v26.0";
@@ -52,7 +53,7 @@ async function resumableVideo(acct: Account, edge: "video_reels" | "video_storie
   });
   await metaFetch(`${RUPLOAD}/${video_id}`, {
     method: "POST",
-    headers: { Authorization: `OAuth ${acct.accessToken}`, file_url: await fetchUrl(item) },
+    headers: { Authorization: `OAuth ${acct.accessToken}`, file_url: await fetchUrl(acct.workspaceId, item) },
     timeoutMs: UPLOAD_TIMEOUT,
   });
   const res = await metaFetch<Created>(base, {
@@ -70,7 +71,7 @@ export const facebook: Network = {
   connect: {
     kind: "oauth",
     async authorize(ctx) {
-      const { clientId } = creds("FACEBOOK");
+      const { clientId } = await appCreds(ctx.workspaceId, "facebook");
       return {
         url: url("https://www.facebook.com/v26.0/dialog/oauth", {
           client_id: clientId,
@@ -82,7 +83,7 @@ export const facebook: Network = {
       };
     },
     async exchange(ctx) {
-      const { clientId, clientSecret } = creds("FACEBOOK");
+      const { clientId, clientSecret } = await appCreds(ctx.workspaceId, "facebook");
       const short = await metaFetch<{ access_token: string }>(
         url(`${GRAPH}/oauth/access_token`, {
           client_id: clientId,
@@ -151,7 +152,7 @@ export const facebook: Network = {
       const res = await metaFetch<{ id: string }>(`${GRAPH_VIDEO}/${page}/videos`, {
         method: "POST",
         bearer: acct.accessToken,
-        form: { file_url: await fetchUrl(video), description: part.text },
+        form: { file_url: await fetchUrl(acct.workspaceId, video), description: part.text },
         final: true,
         timeoutMs: UPLOAD_TIMEOUT,
       });

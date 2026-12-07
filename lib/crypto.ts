@@ -3,27 +3,54 @@ import {
   createDecipheriv,
   createHash,
   createHmac,
+  hkdfSync,
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
-import { env } from "@/lib/env";
+import { readFileSync } from "node:fs";
 
-function appKey(): Buffer {
-  // APP_KEY is any string; derive a stable 32-byte key from it.
-  return createHash("sha256").update(env("APP_KEY")).digest();
+/** Read a master key file. Errors name the file, never its contents. */
+export function readKey(file: string): Buffer {
+  let key: string;
+  try {
+    key = readFileSync(file, "utf8").trim();
+  } catch {
+    throw new Error(`Can't read the key file ${file}. Set APP_KEY_FILE (see README).`);
+  }
+  if (key.length < 32) throw new Error(`The key file ${file} must hold at least 32 characters.`);
+  return Buffer.from(key, "utf8");
 }
 
-/** Encrypt a secret for storage: base64(iv | tag | ciphertext). */
-export function encrypt(plain: string): string {
+let master: Buffer | undefined;
+const kek = () => (master ??= readKey(process.env.APP_KEY_FILE || "/run/secrets/app_key"));
+
+/**
+ * A 32-byte subkey of the master key: `wrap` wraps workspace keys, `cookie`
+ * signs cookies. Pass `from` to derive from another master (key rotation).
+ */
+export function keyFor(purpose: "wrap" | "cookie", from: Buffer = kek()): Buffer {
+  return Buffer.from(hkdfSync("sha256", from, "", `posty:${purpose}`, 32));
+}
+
+const PREFIX = "v1.";
+
+/**
+ * AES-256-GCM: "v1." + base64(iv | tag | ciphertext). `aad` binds the value
+ * to its row and field, so a ciphertext copied anywhere else won't open.
+ */
+export function seal(key: Buffer, plain: string, aad: string): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", appKey(), iv);
+  const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
+  cipher.setAAD(Buffer.from(aad));
   const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
+  return PREFIX + Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
 }
 
-export function decrypt(stored: string): string {
-  const raw = Buffer.from(stored, "base64");
-  const decipher = createDecipheriv("aes-256-gcm", appKey(), raw.subarray(0, 12));
+export function open(key: Buffer, stored: string, aad: string): string {
+  if (!stored.startsWith(PREFIX)) throw new Error("Not a v1 ciphertext");
+  const raw = Buffer.from(stored.slice(PREFIX.length), "base64");
+  const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, 12), { authTagLength: 16 });
+  decipher.setAAD(Buffer.from(aad));
   decipher.setAuthTag(raw.subarray(12, 28));
   return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
 }
@@ -37,7 +64,7 @@ export function sign(payload: object, ttlSeconds: number): string {
   const body = Buffer.from(
     JSON.stringify({ ...payload, exp: Date.now() + ttlSeconds * 1000 }),
   ).toString("base64url");
-  const mac = createHmac("sha256", appKey()).update(body).digest("base64url");
+  const mac = createHmac("sha256", keyFor("cookie")).update(body).digest("base64url");
   return `${body}.${mac}`;
 }
 
@@ -45,7 +72,7 @@ export function unsign<T>(token: string | undefined): T | null {
   if (!token) return null;
   const [body, mac] = token.split(".");
   if (!body || !mac) return null;
-  const expected = createHmac("sha256", appKey()).update(body).digest();
+  const expected = createHmac("sha256", keyFor("cookie")).update(body).digest();
   const given = Buffer.from(mac, "base64url");
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   const data = JSON.parse(Buffer.from(body, "base64url").toString()) as T & { exp: number };
