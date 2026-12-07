@@ -179,6 +179,12 @@ export default async function SettingsPage() {
           </ActionForm>
         </Card>
       </div>
+      <p className="hint mt-6">
+        Version{" "}
+        <a href={`https://github.com/xcollantes/posty/commit/${process.env.APP_VERSION}`} className="font-mono underline">
+          {process.env.APP_VERSION}
+        </a>
+      </p>
     </Page>
   );
 }

@@ -1,7 +1,11 @@
 node_modules
 .next
 dist
-.git
+# Only what next.config.ts needs to read the commit hash.
+.git/*
+!.git/HEAD
+!.git/refs
+!.git/packed-refs
 .env
 .env.*
 data
