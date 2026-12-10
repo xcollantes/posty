@@ -1,22 +1,24 @@
 # Connecting networks
 
-Bluesky and Mastodon connect from Posty's **Accounts** page in a minute.
+Bluesky, Mastodon and XenForo forums connect from Posty's **Accounts** page
+in a minute.
 Every other network needs a developer app that you create once and own.
 Pick a guide:
 
-| Network                       | You need                                      |
-|-------------------------------|-----------------------------------------------|
-| [Facebook Pages](facebook.md) | a Facebook Page you manage                    |
-| [Instagram](instagram.md)     | a Business or Creator account                 |
-| [Threads](threads.md)         | a Threads profile                             |
-| [X](x.md)                     | prepaid API credits                           |
-| [LinkedIn](linkedin.md)       | a LinkedIn Company Page (a placeholder works) |
-| [Pinterest](pinterest.md)     | a Pinterest business account                  |
-| [YouTube](youtube.md)         | a Google Cloud project                        |
-| [TikTok](tiktok.md)           | a TikTok account                              |
-| [DeviantArt](deviantart.md)   | a DeviantArt account with a verified email    |
-| [Bluesky](#bluesky)           | an app password                               |
-| [Mastodon](#mastodon)         | your instance's name                          |
+| Network                           | You need                                      |
+|-----------------------------------|-----------------------------------------------|
+| [Facebook Pages](facebook.md)     | a Facebook Page you manage                    |
+| [Instagram](instagram.md)         | a Business or Creator account                 |
+| [Threads](threads.md)             | a Threads profile                             |
+| [X](x.md)                         | prepaid API credits                           |
+| [LinkedIn](linkedin.md)           | a LinkedIn Company Page (a placeholder works) |
+| [Pinterest](pinterest.md)         | a Pinterest business account                  |
+| [YouTube](youtube.md)             | a Google Cloud project                        |
+| [TikTok](tiktok.md)               | a TikTok account                              |
+| [DeviantArt](deviantart.md)       | a DeviantArt account with a verified email    |
+| [Bluesky](#bluesky)               | an app password                               |
+| [Mastodon](#mastodon)             | your instance's name                          |
+| [XenForo forums](#xenforo-forums) | your forum username and password              |
 
 Instagram, Threads and Facebook video also need the
 [media bucket](media-bucket.md).
@@ -93,3 +95,31 @@ No keys needed.
 
 Character and media limits are read from your instance. Retries send an
 `Idempotency-Key`, so a retry never double-posts.
+
+## XenForo forums
+
+No developer app needed. This works with any XenForo 2 forum (its footer
+says "Community platform by XenForo"). Each forum is its own account.
+
+1. In Posty, open **Accounts**. In the XenForo forum card, enter the forum's
+   address (for example `https://forum.example.com`), your username or
+   email, and your password, then click **Connect**.
+2. In a post, set **Post to** for the forum account:
+   - a thread's URL, to reply in that thread
+   - a forum's URL (`/forums/…`), to start a new thread there. Also fill in
+     **Thread title**.
+
+Posty logs in the way a browser does and keeps the forum's "stay logged in"
+cookie. Your password is stored encrypted, so Posty can log in again when
+the forum ends the session. Two-step login isn't supported.
+
+Images are uploaded as attachments and shown full size, with their alt text.
+Images over 1 MB are shrunk to JPEG first. One post is one forum message, so
+a thread's extra parts aren't sent. A post the forum holds for moderation
+still counts as published.
+
+If the forum's flood control asks you to wait, Posty tries again a few
+minutes later. Other failures aren't retried, so a post is never sent twice.
+
+Check each forum's rules before you schedule posts there. Many limit
+automated posting, and moderators can ban the account.
