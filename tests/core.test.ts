@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { bearerOk, keyFor, open, readKey, seal, sign, unsign } from "@/lib/crypto";
 import { MEDIA_NAME_RE, parseRange } from "@/lib/media";
 import { findFacets } from "@/lib/networks/bluesky";
-import { NETWORKS, optionErrors, validatePart } from "@/lib/networks/catalog";
+import { NETWORKS, optionErrors, validatePart, xenforoTarget } from "@/lib/networks/catalog";
 import { nextFreeSlot } from "@/lib/queue";
 import { applyStyle, countWithUrls, graphemes, threadsCount, toPlain } from "@/lib/text";
 
@@ -175,5 +175,39 @@ describe("validation", () => {
         aiGenerated: "false",
       }),
     ).toEqual([]);
+  });
+  it("reads XenForo thread and forum URLs", () => {
+    expect(xenforoTarget("https://www.forum.example.com/threads/hello-2.0-world.123/page-4")).toEqual({
+      kind: "thread",
+      id: "123",
+      host: "forum.example.com",
+    });
+    expect(xenforoTarget("https://forum.example.com/threads/hello.123/post-456")?.id).toBe("123");
+    expect(xenforoTarget("https://forum.example.com/index.php?threads/hello.123/")?.id).toBe("123");
+    expect(xenforoTarget("https://forum.example.com/forums/art.7/")).toMatchObject({ kind: "forum", id: "7" });
+    expect(xenforoTarget("https://forum.example.com/posts/456/")).toBeNull();
+    expect(xenforoTarget("not a url")).toBeNull();
+  });
+  it("checks where a XenForo post goes", () => {
+    const meta = { forumUrl: "https://forum.example.com" };
+    const xf = (options: Record<string, string>) => validatePart("xenforo", { text: "hi", media: [] }, options, meta);
+    expect(xf({ target: "https://forum.example.com/threads/hello.123/" })).toEqual([]);
+    expect(xf({})).toContain("XenForo forum: Post to is required");
+    expect(xf({ target: "https://forum.example.com/members/me.1/" })).toContain(
+      "XenForo forum: Post to must be a thread or forum URL",
+    );
+    expect(xf({ target: "https://other.example.com/threads/hello.123/" })).toContain(
+      "XenForo forum: Post to must be a URL on forum.example.com",
+    );
+    expect(xf({ target: "https://forum.example.com/forums/art.7/" })).toContain(
+      "XenForo forum: a new thread needs a title",
+    );
+    expect(xf({ target: "https://forum.example.com/forums/art.7/", title: "New" })).toEqual([]);
+    expect(xf({ target: "https://forum.example.com/forums/art.7/", title: "a".repeat(151) })).toContain(
+      "XenForo forum: title is over 150 characters",
+    );
+    expect(validatePart("xenforo", { text: "hi", media: [{ kind: "image", mime: "image/webp", width: 1, height: 1 }] }, {
+      target: "https://forum.example.com/threads/hello.123/",
+    }, meta)).toContain("XenForo forum: unsupported image type");
   });
 });
