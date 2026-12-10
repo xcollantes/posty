@@ -10,6 +10,7 @@ import { pinterest } from "./pinterest";
 import { threads } from "./threads";
 import { tiktok } from "./tiktok";
 import { x } from "./x";
+import { xenforo } from "./xenforo";
 import { youtube } from "./youtube";
 
 export const networks: Record<NetworkId, Network> = {
@@ -24,6 +25,7 @@ export const networks: Record<NetworkId, Network> = {
   deviantart,
   bluesky,
   mastodon,
+  xenforo,
 };
 
 export function getNetwork(id: string): Network {

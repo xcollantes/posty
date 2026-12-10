@@ -1,6 +1,6 @@
 import { openAsBlob } from "node:fs";
 import sharp from "sharp";
-import type { MediaItem } from "@/lib/media";
+import { fitImage, type MediaItem } from "@/lib/media";
 import { fetchOpenGraph } from "@/lib/og";
 import { decryptFor, encryptFor, tokenAad } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
@@ -100,15 +100,6 @@ async function uploadBlob(pds: string, token: string, data: Buffer | globalThis.
   return res.blob;
 }
 
-async function imageBytes(item: MediaItem): Promise<{ data: Buffer | globalThis.Blob; mime: string }> {
-  if (item.sizeBytes <= MAX_IMAGE_BYTES) return { data: await openAsBlob(item.path), mime: item.mime };
-  for (const quality of [85, 70, 55]) {
-    const data = await sharp(item.path).rotate().resize(2000, 2000, { fit: "inside", withoutEnlargement: true }).jpeg({ quality }).toBuffer();
-    if (data.length <= MAX_IMAGE_BYTES) return { data, mime: "image/jpeg" };
-  }
-  throw new NetworkError("Image is too large for Bluesky even after compression");
-}
-
 async function uploadVideo(acct: Account, pds: string, item: MediaItem): Promise<Blob> {
   const did = acct.providerAccountId;
   const pdsHost = new URL(pds).host;
@@ -151,9 +142,10 @@ async function buildEmbed(acct: Account, pds: string, part: Part): Promise<Recor
   if (images.length) {
     const uploaded = [];
     for (const img of images) {
-      const { data, mime } = await imageBytes(img);
+      const data = await fitImage(img, MAX_IMAGE_BYTES);
+      if (!data) throw new NetworkError("Image is too large for Bluesky even after compression");
       uploaded.push({
-        image: await uploadBlob(pds, acct.accessToken, data, mime),
+        image: await uploadBlob(pds, acct.accessToken, data, data.type),
         alt: img.altText,
         ...(img.width && img.height ? { aspectRatio: { width: img.width, height: img.height } } : {}),
       });

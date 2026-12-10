@@ -1,9 +1,10 @@
 # Posty
 
 Write a post once and publish it to Facebook Pages, Instagram, Threads, X,
-LinkedIn, Pinterest, YouTube, TikTok, DeviantArt, Bluesky and Mastodon. Posty
-is a self-hosted scheduler in the spirit of Buffer and Mixpost. It runs in
-Docker and is reachable only from your own Tailscale network.
+LinkedIn, Pinterest, YouTube, TikTok, DeviantArt, Bluesky, Mastodon and
+XenForo forums. Posty is a self-hosted scheduler in the spirit of Buffer and
+Mixpost. It runs in Docker and is reachable only from your own Tailscale
+network.
 
 ![The Posty composer: one post going to five accounts, with a live
 Instagram preview](docs/images/composer.png)
@@ -145,22 +146,23 @@ workspace that uses them. Skip this step if you don't use them.
 
 ### 5. Connect your accounts
 
-Open **Accounts** in Posty. Bluesky and Mastodon connect right there. Every
-other network needs a developer app first:
+Open **Accounts** in Posty. Bluesky, Mastodon and XenForo forums connect
+right there. Every other network needs a developer app first:
 
-| Guide                                 | You need                          |
-|---------------------------------------|-----------------------------------|
-| [Facebook Pages](docs/facebook.md)    | a Facebook Page you manage        |
-| [Instagram](docs/instagram.md)        | a Business or Creator account     |
-| [Threads](docs/threads.md)            | a Threads profile                 |
-| [X](docs/x.md)                        | prepaid API credits               |
-| [LinkedIn](docs/linkedin.md)          | a LinkedIn Company Page           |
-| [Pinterest](docs/pinterest.md)        | a Pinterest business account      |
-| [YouTube](docs/youtube.md)            | a Google Cloud project            |
-| [TikTok](docs/tiktok.md)              | a TikTok account                  |
-| [DeviantArt](docs/deviantart.md)      | an account with a verified email  |
-| [Bluesky](docs/networks.md#bluesky)   | an app password, no developer app |
-| [Mastodon](docs/networks.md#mastodon) | your instance's name, no app      |
+| Guide                                             | You need                          |
+|---------------------------------------------------|-----------------------------------|
+| [Facebook Pages](docs/facebook.md)                | a Facebook Page you manage        |
+| [Instagram](docs/instagram.md)                    | a Business or Creator account     |
+| [Threads](docs/threads.md)                        | a Threads profile                 |
+| [X](docs/x.md)                                    | prepaid API credits               |
+| [LinkedIn](docs/linkedin.md)                      | a LinkedIn Company Page           |
+| [Pinterest](docs/pinterest.md)                    | a Pinterest business account      |
+| [YouTube](docs/youtube.md)                        | a Google Cloud project            |
+| [TikTok](docs/tiktok.md)                          | a TikTok account                  |
+| [DeviantArt](docs/deviantart.md)                  | an account with a verified email  |
+| [Bluesky](docs/networks.md#bluesky)               | an app password, no developer app |
+| [Mastodon](docs/networks.md#mastodon)             | your instance's name, no app      |
+| [XenForo forums](docs/networks.md#xenforo-forums) | your forum login, no app          |
 
 Each guide tells you which keys to paste into **Accounts → App
 credentials**. They're stored per workspace, so each company can use its own
