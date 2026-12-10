@@ -15,6 +15,7 @@ export const NETWORK_IDS = [
   "deviantart",
   "bluesky",
   "mastodon",
+  "xenforo",
 ] as const;
 export type NetworkId = (typeof NETWORK_IDS)[number];
 
@@ -345,6 +346,34 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
       FIRST_COMMENT,
     ],
   },
+  xenforo: {
+    id: "xenforo",
+    label: "XenForo forum",
+    // ponytail: a cautious guess at XenForo's default message limit. Raise
+    // it if forums turn out to allow more.
+    maxChars: 10000,
+    count: codePoints,
+    maxImages: 10,
+    maxVideos: 0,
+    mixedMedia: false,
+    requiresMedia: "none",
+    // Reason: older XenForo versions refuse webp attachments by default.
+    imageMimes: ["image/jpeg", "image/png", "image/gif"],
+    threads: false,
+    firstComment: false,
+    connectKind: "form",
+    options: [
+      {
+        key: "target",
+        label: "Post to",
+        type: "text",
+        required: true,
+        help: "A thread URL to reply to it, or a forum URL to start a new thread there.",
+      },
+      { key: "title", label: "Thread title", type: "text", help: "Only for a new thread. Up to 150 characters." },
+    ],
+    warning: "Posts as you, logged in with your forum password. Check each forum's rules on automated posting.",
+  },
 };
 
 export type CredentialField = {
@@ -417,9 +446,28 @@ export function deviantArtTags(raw = ""): string[] {
     .filter(Boolean);
 }
 
+/**
+ * The thread or forum a XenForo URL points at, with friendly URLs
+ * (/threads/title.123/) or without (index.php?threads/title.123/). A post
+ * URL (/threads/title.123/post-456) gives its thread.
+ */
+export function xenforoTarget(raw: string): { kind: "thread" | "forum"; id: string; host: string } | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const m = (u.pathname + u.search).match(/[?/](threads|forums)\/(?:[^/?#&]*\.)?(\d+)(?:[/&#]|$)/);
+  if (!m) return null;
+  return { kind: m[1] === "threads" ? "thread" : "forum", id: m[2], host: bareHost(u.host) };
+}
+
+export const bareHost = (host: string) => host.replace(/^www\./, "");
+
 /** The parts of an account's meta safe to show. The rest can hold secrets. */
 export function safeMeta(meta: Record<string, unknown>): Record<string, unknown> {
-  const safe = ["boards", "maxChars", "maxMedia", "subscriptionType", "handle"];
+  const safe = ["boards", "maxChars", "maxMedia", "subscriptionType", "handle", "forumUrl"];
   return Object.fromEntries(Object.entries(meta).filter(([k]) => safe.includes(k)));
 }
 
@@ -491,6 +539,15 @@ export function validatePart(
   }
   if (id === "youtube" && (options.title ?? "").length > 100) errors.push("YouTube: title is over 100 characters");
   if (id === "pinterest" && (options.title ?? "").length > 100) errors.push("Pinterest: title is over 100 characters");
+  if (id === "xenforo" && options.target?.trim()) {
+    const target = xenforoTarget(options.target);
+    const forum = typeof meta?.forumUrl === "string" ? bareHost(new URL(meta.forumUrl).host) : null;
+    // Reason: a thread id from another forum would post into an unrelated thread here.
+    if (!target) errors.push("XenForo forum: Post to must be a thread or forum URL");
+    else if (forum && target.host !== forum) errors.push(`XenForo forum: Post to must be a URL on ${forum}`);
+    else if (target.kind === "forum" && !options.title?.trim()) errors.push("XenForo forum: a new thread needs a title");
+  }
+  if (id === "xenforo" && (options.title ?? "").length > 150) errors.push("XenForo forum: title is over 150 characters");
   if (id === "deviantart") {
     if ((options.title ?? "").length > 50) errors.push("DeviantArt: title is over 50 characters");
     if (deviantArtTags(options.tags).some((tag) => !/^\w+$/.test(tag))) {
