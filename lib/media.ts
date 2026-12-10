@@ -1,4 +1,4 @@
-import { createWriteStream } from "node:fs";
+import { createWriteStream, openAsBlob } from "node:fs";
 import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -59,6 +59,23 @@ export function toItem(row: Row): MediaItem {
     durationSeconds: row.durationSeconds,
     altText: row.altText,
   };
+}
+
+/**
+ * The image as it is when it's at most `maxBytes`, else shrunk to a JPEG
+ * that is. Null when even the smallest JPEG is too big.
+ */
+export async function fitImage(item: MediaItem, maxBytes: number): Promise<Blob | null> {
+  if (item.sizeBytes <= maxBytes) return openAsBlob(item.path, { type: item.mime });
+  for (const quality of [85, 70, 55]) {
+    const data = await sharp(item.path)
+      .rotate()
+      .resize(2000, 2000, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality })
+      .toBuffer();
+    if (data.length <= maxBytes) return new Blob([new Uint8Array(data)], { type: "image/jpeg" });
+  }
+  return null;
 }
 
 /** Load media rows by id, keeping the order of `ids`. */
