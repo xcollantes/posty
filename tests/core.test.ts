@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { bearerOk, keyFor, open, readKey, seal, sign, unsign } from "@/lib/crypto";
 import { MEDIA_NAME_RE, parseRange } from "@/lib/media";
 import { findFacets } from "@/lib/networks/bluesky";
-import { NETWORKS, optionErrors, validatePart, xenforoTarget } from "@/lib/networks/catalog";
+import { fanvueCents, NETWORKS, optionErrors, validatePart, xenforoTarget } from "@/lib/networks/catalog";
 import { nextFreeSlot } from "@/lib/queue";
 import { applyStyle, countWithUrls, graphemes, threadsCount, toPlain } from "@/lib/text";
 
@@ -175,6 +175,27 @@ describe("validation", () => {
         aiGenerated: "false",
       }),
     ).toEqual([]);
+  });
+  it("reads Fanvue prices as cents", () => {
+    expect(["9.99", "$9.99", " 3 ", "4.1", "19.99"].map(fanvueCents)).toEqual([999, 999, 300, 410, 1999]);
+    expect(["", "9,99", "abc", "-5", "9.999", "1e3"].map(fanvueCents)).toEqual([null, null, null, null, null, null]);
+  });
+  it("checks Fanvue price, teaser and comment", () => {
+    const one = [img(100, 100)];
+    const two = [img(100, 100), img(100, 100)];
+    const fv = (options: Record<string, string>, media = one) =>
+      validatePart("fanvue", { text: "hi", media }, options);
+    expect(fv({}, [])).toEqual([]);
+    expect(fv({ price: "9.99" })).toEqual([]);
+    expect(fv({ price: "9.99", teaser: "true" }, two)).toEqual([]);
+    expect(fv({ price: "9,99" })).toEqual(["Fanvue: price must be in dollars, like 9.99"]);
+    expect(fv({ price: "2.99" })).toEqual(["Fanvue: price must be at least $3.00"]);
+    expect(fv({ price: "0" })).toEqual(["Fanvue: price must be at least $3.00"]);
+    expect(fv({ price: "5" }, [])).toEqual(["Fanvue: a price needs an image or video"]);
+    expect(fv({ teaser: "true" }, two)).toEqual(["Fanvue: a teaser needs a price"]);
+    expect(fv({ price: "5", teaser: "true" })).toEqual(["Fanvue: a teaser needs at least one more file"]);
+    expect(fv({ firstComment: "a".repeat(601) })).toEqual(["Fanvue: first comment is over 600 characters"]);
+    expect(optionErrors("fanvue", { audience: "everyone", teaser: "yes" })).toHaveLength(2);
   });
   it("reads XenForo thread and forum URLs", () => {
     expect(xenforoTarget("https://www.forum.example.com/threads/hello-2.0-world.123/page-4")).toEqual({
