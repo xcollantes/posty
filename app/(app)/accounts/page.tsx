@@ -155,7 +155,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
             <>
               Most networks need a developer app first: add its keys under App credentials, per workspace
               (docs/networks.md has the steps). Bluesky, Mastodon and XenForo forums don&apos;t.
-              Connect again to add another account on the same network. X, LinkedIn, Pinterest, DeviantArt and Threads
+              Connect again to add another account on the same network. X, LinkedIn, Pinterest, DeviantArt, Fanvue and Threads
               use whichever account this browser is signed in to, so switch accounts there first. Facebook and YouTube
               add everything the login manages, so move any extras to their own workspace.
             </>

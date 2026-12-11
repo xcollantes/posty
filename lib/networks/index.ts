@@ -3,6 +3,7 @@ import type { Network } from "./types";
 import { bluesky } from "./bluesky";
 import { deviantart } from "./deviantart";
 import { facebook } from "./facebook";
+import { fanvue } from "./fanvue";
 import { instagram } from "./instagram";
 import { linkedin } from "./linkedin";
 import { mastodon } from "./mastodon";
@@ -23,6 +24,7 @@ export const networks: Record<NetworkId, Network> = {
   youtube,
   tiktok,
   deviantart,
+  fanvue,
   bluesky,
   mastodon,
   xenforo,

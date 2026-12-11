@@ -13,6 +13,7 @@ export const NETWORK_IDS = [
   "youtube",
   "tiktok",
   "deviantart",
+  "fanvue",
   "bluesky",
   "mastodon",
   "xenforo",
@@ -302,6 +303,51 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
       },
     ],
   },
+  fanvue: {
+    id: "fanvue",
+    label: "Fanvue",
+    maxChars: 5000,
+    count: codePoints,
+    // ponytail: Fanvue documents no media count or image type list, so these
+    // are guesses. Tighten them if it refuses a post.
+    maxImages: 20,
+    maxVideos: 20,
+    mixedMedia: true,
+    requiresMedia: "none",
+    imageMimes: IMG,
+    threads: false,
+    firstComment: true,
+    connectKind: "oauth",
+    options: [
+      {
+        key: "audience",
+        label: "Audience",
+        type: "select",
+        default: "subscribers",
+        choices: [
+          { value: "subscribers", label: "Subscribers only" },
+          { value: "followers-and-subscribers", label: "Followers and subscribers" },
+        ],
+      },
+      {
+        key: "price",
+        label: "Price (USD)",
+        type: "text",
+        help: "Locks the files until a fan pays, e.g. 9.99. At least 3.00. Leave empty for no extra charge.",
+      },
+      {
+        key: "teaser",
+        label: "First file is the free teaser",
+        type: "checkbox",
+        help: "Shown before a fan pays. Needs a price and at least one more file.",
+        choices: [
+          { value: "true", label: "Yes" },
+          { value: "false", label: "No" },
+        ],
+      },
+      { ...FIRST_COMMENT, help: "Posted as a comment right after publishing. Up to 600 characters." },
+    ],
+  },
   bluesky: {
     id: "bluesky",
     label: "Bluesky",
@@ -415,6 +461,7 @@ export const CREDENTIALS = {
   youtube: appKeys(),
   tiktok: appKeys("Client key"),
   deviantart: appKeys("client_id", "client_secret"),
+  fanvue: appKeys(),
   gcs: [
     { name: "bucket", label: "Bucket", type: "text" },
     {
@@ -444,6 +491,30 @@ export function deviantArtTags(raw = ""): string[] {
     .split(/[\s,]+/)
     .map((tag) => tag.replace(/^#/, ""))
     .filter(Boolean);
+}
+
+/** A Fanvue price in cents, from dollars like "9.99" or "$9". Null if it isn't one. */
+export function fanvueCents(raw = ""): number | null {
+  const m = raw.trim().match(/^\$?(\d+(?:\.\d{1,2})?)$/);
+  return m ? Math.round(Number(m[1]) * 100) : null;
+}
+
+/** Problems with a Fanvue post's options. The publisher checks these too. */
+export function fanvueErrors(options: Record<string, string>, mediaCount: number): string[] {
+  const errors: string[] = [];
+  const priced = Boolean(options.price?.trim());
+  const cents = fanvueCents(options.price);
+  if (priced && cents === null) errors.push("Fanvue: price must be in dollars, like 9.99");
+  if (cents !== null && cents < 300) errors.push("Fanvue: price must be at least $3.00");
+  if (priced && !mediaCount) errors.push("Fanvue: a price needs an image or video");
+  if (options.teaser === "true") {
+    if (!priced) errors.push("Fanvue: a teaser needs a price");
+    if (mediaCount < 2) errors.push("Fanvue: a teaser needs at least one more file");
+  }
+  if (codePoints(options.firstComment?.trim() ?? "") > 600) {
+    errors.push("Fanvue: first comment is over 600 characters");
+  }
+  return errors;
 }
 
 /**
@@ -554,5 +625,6 @@ export function validatePart(
       errors.push("DeviantArt: tags can use only letters, numbers and underscores");
     }
   }
+  if (id === "fanvue") errors.push(...fanvueErrors(options, part.media.length));
   return [...new Set(errors)];
 }
