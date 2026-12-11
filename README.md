@@ -1,9 +1,9 @@
 # Posty
 
 Write a post once and publish it to Facebook Pages, Instagram, Threads, X,
-LinkedIn, Pinterest, YouTube, TikTok, DeviantArt, Bluesky, Mastodon and
-XenForo forums. Posty is a self-hosted scheduler in the spirit of Buffer and
-Mixpost. It runs in Docker and is reachable only from your own Tailscale
+LinkedIn, Pinterest, YouTube, TikTok, DeviantArt, Fanvue, Bluesky, Mastodon
+and XenForo forums. Posty is a self-hosted scheduler in the spirit of Buffer
+and Mixpost. It runs in Docker and is reachable only from your own Tailscale
 network.
 
 ![The Posty composer: one post going to five accounts, with a live
@@ -160,6 +160,7 @@ right there. Every other network needs a developer app first:
 | [YouTube](docs/youtube.md)                        | a Google Cloud project            |
 | [TikTok](docs/tiktok.md)                          | a TikTok account                  |
 | [DeviantArt](docs/deviantart.md)                  | an account with a verified email  |
+| [Fanvue](docs/fanvue.md)                          | a Fanvue creator account          |
 | [Bluesky](docs/networks.md#bluesky)               | an app password, no developer app |
 | [Mastodon](docs/networks.md#mastodon)             | your instance's name, no app      |
 | [XenForo forums](docs/networks.md#xenforo-forums) | your forum login, no app          |
