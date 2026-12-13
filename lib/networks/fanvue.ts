@@ -5,7 +5,14 @@ import path from "node:path";
 import { pkceChallenge } from "@/lib/crypto";
 import type { MediaItem } from "@/lib/media";
 import { appCreds } from "@/lib/vault";
-import { fanvueCents, fanvueErrors, NETWORKS } from "./catalog";
+import { NETWORKS } from "./catalog";
+import {
+  fanvueAnswers,
+  fanvueCents,
+  fanvueErrors,
+  hasFanvuePoll,
+  listOf,
+} from "./options";
 import {
   basicAuth,
   fetchJson,
@@ -134,6 +141,43 @@ async function waitReady(ids: string[], bearer: string) {
   }
 }
 
+/** The creator's collections, as composer choices. */
+async function loadCollections(bearer: string) {
+  const all: { value: string; label: string }[] = [];
+  let cursor: string | null | undefined;
+  do {
+    const page = await api<{
+      data: { uuid: string; label: string }[];
+      nextCursor?: string | null;
+    }>(
+      `/collections?size=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+      bearer,
+    );
+    all.push(...page.data.map((c) => ({ value: c.uuid, label: c.label })));
+    cursor = page.nextCursor;
+  } while (cursor);
+  return all;
+}
+
+/**
+ * The post's poll, if it has one. Takes the files it uses out of `ids`, so
+ * they aren't attached to the post as well.
+ */
+function pollFrom(options: Record<string, string>, ids: string[]) {
+  if (!hasFanvuePoll(options)) return undefined;
+  const isImage = options.pollType === "image";
+  return {
+    question: options.pollQuestion.trim(),
+    type: isImage ? "image" : "text",
+    duration:
+      options.pollDuration === "open" ? null : options.pollDuration || "24h",
+    heroMediaUuid: options.pollHeader === "true" ? ids.shift() : undefined,
+    answers: isImage
+      ? ids.splice(0).map((mediaUuid) => ({ mediaUuid }))
+      : fanvueAnswers(options.pollAnswers),
+  };
+}
+
 export const fanvue: Network = {
   id: "fanvue",
   info: NETWORKS.fanvue,
@@ -178,6 +222,10 @@ export const fanvue: Network = {
           username: me.handle,
           avatarUrl: me.avatarUrl,
           ...t,
+          // Reason: collections are optional, so they can't block connecting.
+          meta: {
+            collections: await loadCollections(t.accessToken).catch(() => []),
+          },
         },
       ];
     },
@@ -195,10 +243,14 @@ export const fanvue: Network = {
   // don't wait for the sweep's default of 30 days.
   shouldRefresh: (acct) => Date.now() - acct.tokenIssuedAt.getTime() > 7 * DAY,
 
+  async refreshMeta(acct) {
+    return { collections: await loadCollections(acct.accessToken) };
+  },
+
   async publish(acct, part, ctx) {
     // Reason: the publisher doesn't re-validate, and a mistyped price must
     // never go out as an unlocked post.
-    const [problem] = fanvueErrors(ctx.options, part.media.length);
+    const [problem] = fanvueErrors(ctx.options, part.media);
     if (problem) throw new NetworkError(problem);
 
     const ids: string[] = [];
@@ -208,6 +260,8 @@ export const fanvue: Network = {
     await waitReady(ids, acct.accessToken);
 
     const teaser = ctx.options.teaser === "true" ? ids.shift() : undefined;
+    const poll = pollFrom(ctx.options, ids);
+    const collections = listOf(ctx.options.collections);
     const post = await api<{ uuid: string }>("/posts", acct.accessToken, {
       method: "POST",
       final: true,
@@ -217,13 +271,27 @@ export const fanvue: Network = {
         mediaUuids: ids.length ? ids : undefined,
         mediaPreviewUuid: teaser,
         price: fanvueCents(ctx.options.price) ?? undefined,
+        collectionUuids: collections.length ? collections : undefined,
+        expiresAt: ctx.options.expiresAt?.trim() || undefined,
+        poll,
       },
     });
+    let note: string | undefined;
+    if (ctx.options.pin === "true") {
+      // Reason: the post is live, so an error here must not fail (and retry)
+      // the whole publish.
+      await api(`/posts/${post.uuid}/pin`, acct.accessToken, {
+        method: "POST",
+      }).catch((err: Error) => {
+        note = `Published, but pinning it failed: ${err.message}`;
+      });
+    }
     // ponytail: Fanvue documents no post URL, so this links to the profile.
     // Swap in the real one once it's known.
     return {
       id: post.uuid,
       url: `https://www.fanvue.com/${acct.username ?? ""}`,
+      ...(note ? { note } : {}),
     };
   },
 

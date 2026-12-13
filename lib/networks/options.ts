@@ -1,8 +1,10 @@
 // Client-safe composer options for DeviantArt, Fanvue and X, with the rules
 // between them. The publishers run the same rules again before posting.
+import { codePoints, splitGrapheme } from "@/lib/text";
 import type { OptionField } from "./catalog";
 
 type Options = Record<string, string>;
+type Kinds = { kind: "image" | "video" }[];
 type Meta = Record<string, unknown>;
 
 /** Values of a `multi` option, which is stored comma-separated. */
@@ -211,4 +213,134 @@ export function deviantArtErrors(options: Options, meta?: Meta): string[] {
     errors.push("source link must be a web address");
   }
   return errors.map((e) => `DeviantArt: ${e}`);
+}
+
+// -------------------------------------------------------------------- Fanvue
+
+export const FANVUE_OPTIONS: OptionField[] = [
+  {
+    key: "audience",
+    label: "Audience",
+    type: "select",
+    default: "subscribers",
+    choices: [
+      { value: "subscribers", label: "Subscribers only" },
+      { value: "followers-and-subscribers", label: "Followers and subscribers" },
+    ],
+  },
+  {
+    key: "price",
+    label: "Price (USD)",
+    type: "text",
+    help: "Locks the files until a fan pays, e.g. 9.99. At least 3.00. Leave empty for no extra charge.",
+  },
+  check("teaser", "First file is the free teaser", {
+    help: "Shown before a fan pays. Needs a price and at least one more file.",
+  }),
+  { key: "collections", label: "Collections", type: "multi", choicesFromMeta: "collections" },
+  { key: "expiresAt", label: "Expires", type: "datetime", help: "Leave empty to keep the post up." },
+  check("pin", "Pin to the top of the profile"),
+  { ...FIRST_COMMENT, help: "Posted as a comment right after publishing. Up to 600 characters." },
+
+  { key: "pollQuestion", label: "Question", type: "text", section: "Poll", help: "A post with a poll can't have a price." },
+  {
+    key: "pollType",
+    label: "Answers are",
+    type: "select",
+    default: "text",
+    section: "Poll",
+    choices: [
+      { value: "text", label: "Text" },
+      { value: "image", label: "This post's images (2 to 4)" },
+    ],
+  },
+  {
+    key: "pollAnswers",
+    label: "Answers",
+    type: "textarea",
+    section: "Poll",
+    help: "2 to 4, one per line, up to 30 characters. Start a line with an emoji to use it as the icon.",
+  },
+  {
+    key: "pollDuration",
+    label: "Open for",
+    type: "select",
+    default: "24h",
+    section: "Poll",
+    choices: [
+      { value: "1h", label: "1 hour" },
+      { value: "24h", label: "24 hours" },
+      { value: "3d", label: "3 days" },
+      { value: "7d", label: "7 days" },
+      { value: "open", label: "Until you close it" },
+    ],
+  },
+  check("pollHeader", "Show the first image above the poll", { section: "Poll" }),
+];
+
+/** A Fanvue price in cents, from dollars like "9.99" or "$9". Null if it isn't one. */
+export function fanvueCents(raw = ""): number | null {
+  const m = raw.trim().match(/^\$?(\d+(?:\.\d{1,2})?)$/);
+  return m ? Math.round(Number(m[1]) * 100) : null;
+}
+
+/** Poll answers, one per line. A leading emoji becomes the answer's icon. */
+export const fanvueAnswers = (raw = ""): { text: string; emoji?: string }[] =>
+  linesOf(raw).map((line) => {
+    const [first, rest] = splitGrapheme(line);
+    const isEmoji = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(first);
+    return isEmoji && rest.trim() ? { emoji: first, text: rest.trim() } : { text: line };
+  });
+
+export const hasFanvuePoll = (o: Options): boolean =>
+  Boolean(o.pollQuestion?.trim() || o.pollAnswers?.trim()) || o.pollType === "image" || o.pollHeader === "true";
+
+function fanvuePollErrors(options: Options, media: Kinds): string[] {
+  const errors: string[] = [];
+  const question = options.pollQuestion?.trim() ?? "";
+  if (options.price?.trim()) errors.push("a poll can't have a price");
+  if (!question) errors.push("a poll needs a question");
+  if (codePoints(question) > 300) errors.push("poll question is over 300 characters");
+  if (options.pollType === "image") {
+    if (options.pollAnswers?.trim() || options.pollHeader === "true") {
+      errors.push("an image poll's answers are its images, so leave the answers and header empty");
+    }
+    if (media.length < 2 || media.length > 4 || media.some((m) => m.kind !== "image")) {
+      errors.push("an image poll needs 2 to 4 images and no video");
+    }
+    return errors;
+  }
+  const answers = fanvueAnswers(options.pollAnswers);
+  if (answers.length < 2 || answers.length > 4) errors.push("a poll needs 2 to 4 answers, one per line");
+  if (answers.some((a) => codePoints(a.text) > 30)) errors.push("poll answers can be up to 30 characters");
+  if (options.pollHeader === "true" && media[0]?.kind !== "image") {
+    errors.push("the poll's header needs an image first");
+  }
+  return errors;
+}
+
+/** Problems with a Fanvue post's options. `at` is when it goes out. */
+export function fanvueErrors(options: Options, media: Kinds, at = Date.now()): string[] {
+  const errors: string[] = [];
+  const priced = Boolean(options.price?.trim());
+  const cents = fanvueCents(options.price);
+  if (priced && cents === null) errors.push("price must be in dollars, like 9.99");
+  if (cents !== null && cents < 300) errors.push("price must be at least $3.00");
+  if (priced && !media.length) errors.push("a price needs an image or video");
+  if (options.teaser === "true") {
+    if (!priced) errors.push("a teaser needs a price");
+    if (media.length < 2) errors.push("a teaser needs at least one more file");
+  }
+  if (codePoints(options.firstComment?.trim() ?? "") > 600) errors.push("first comment is over 600 characters");
+  const expires = options.expiresAt?.trim();
+  if (expires) {
+    // Reason: without a timezone the server would read it as its own.
+    if (!/T.*(Z|[+-]\d\d:\d\d)$/.test(expires) || Number.isNaN(Date.parse(expires))) {
+      errors.push("expiry must be a date and time with a timezone");
+    } else if (Date.parse(expires) <= at) {
+      errors.push("the post must expire after it goes out");
+    }
+  }
+  if (hasFanvuePoll(options)) errors.push(...fanvuePollErrors(options, media));
+  return errors.map((e) => `Fanvue: ${e}`);
 }

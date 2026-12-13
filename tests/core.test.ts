@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { bearerOk, keyFor, open, readKey, seal, sign, unsign } from "@/lib/crypto";
 import { MEDIA_NAME_RE, parseRange } from "@/lib/media";
 import { findFacets } from "@/lib/networks/bluesky";
-import { fanvueCents, NETWORKS, optionErrors, validatePart, xenforoTarget } from "@/lib/networks/catalog";
+import { NETWORKS, optionErrors, safeMeta, validatePart, xenforoTarget } from "@/lib/networks/catalog";
+import { fanvueAnswers, fanvueCents } from "@/lib/networks/options";
 import { nextFreeSlot } from "@/lib/queue";
 import { applyStyle, countWithUrls, graphemes, threadsCount, toPlain } from "@/lib/text";
 
@@ -204,6 +205,10 @@ describe("validation", () => {
       "DeviantArt: matureReasons must be one or more of nudity, sexual, gore, language, ideology",
     ]);
   });
+  it("shows folders, tiers and collections but no other account data", () => {
+    const meta = { galleries: [1], tiers: [2], collections: [3], appPasswordEnc: "v1.secret" };
+    expect(safeMeta(meta)).toEqual({ galleries: [1], tiers: [2], collections: [3] });
+  });
   it("checks DeviantArt mature reasons, folders, groups and source link", () => {
     const meta = { galleries: [{ value: "F1", label: "Sketches" }] };
     const da = (options: Record<string, string>) =>
@@ -231,6 +236,56 @@ describe("validation", () => {
       expect(da({ ...audience, tiers: "T1" })).toEqual([
         "DeviantArt: a tier needs Who can see it set to Subscribers",
       ]);
+    }
+  });
+  it("reads Fanvue poll answers with their emoji", () => {
+    expect(fanvueAnswers("🔥 Red\n\n Blue \n👩‍🎨Studio\n🇫🇷 France\n100%")).toEqual([
+      { emoji: "🔥", text: "Red" },
+      { text: "Blue" },
+      { emoji: "👩‍🎨", text: "Studio" },
+      { emoji: "🇫🇷", text: "France" },
+      { text: "100%" },
+    ]);
+    expect(fanvueAnswers("🔥")).toEqual([{ text: "🔥" }]);
+  });
+  it("checks Fanvue polls", () => {
+    const one = [img(100, 100)];
+    const video = { kind: "video" as const, mime: "video/mp4", width: 1, height: 1 };
+    const fv = (options: Record<string, string>, media: (typeof one[0] | typeof video)[] = []) =>
+      validatePart("fanvue", { text: "hi", media }, { pollType: "text", pollDuration: "24h", ...options });
+    const poll = { pollQuestion: "Which?", pollAnswers: "a\nb" };
+    expect(fv({})).toEqual([]);
+    expect(fv(poll)).toEqual([]);
+    expect(fv({ ...poll, price: "5" }, one)).toEqual(["Fanvue: a poll can't have a price"]);
+    expect(fv({ pollAnswers: "a\nb" })).toEqual(["Fanvue: a poll needs a question"]);
+    expect(fv({ ...poll, pollQuestion: "a".repeat(301) })).toEqual(["Fanvue: poll question is over 300 characters"]);
+    for (const pollAnswers of ["", "a", "a\nb\nc\nd\ne"]) {
+      expect(fv({ ...poll, pollAnswers })).toEqual(["Fanvue: a poll needs 2 to 4 answers, one per line"]);
+    }
+    expect(fv({ ...poll, pollAnswers: `a\n${"b".repeat(31)}` })).toEqual([
+      "Fanvue: poll answers can be up to 30 characters",
+    ]);
+    expect(fv({ ...poll, pollHeader: "true" }, one)).toEqual([]);
+    expect(fv({ ...poll, pollHeader: "true" }, [video])).toEqual(["Fanvue: the poll's header needs an image first"]);
+
+    const images = { pollQuestion: "Which?", pollType: "image" };
+    expect(fv(images, [...one, ...one])).toEqual([]);
+    expect(fv(images, one)).toEqual(["Fanvue: an image poll needs 2 to 4 images and no video"]);
+    expect(fv(images, [...one, ...one, video])).toEqual(["Fanvue: an image poll needs 2 to 4 images and no video"]);
+    expect(fv({ ...images, pollAnswers: "a\nb" }, [...one, ...one])).toEqual([
+      "Fanvue: an image poll's answers are its images, so leave the answers and header empty",
+    ]);
+  });
+  it("checks a Fanvue expiry against when the post goes out", () => {
+    const hour = 3_600_000;
+    const inHours = (n: number) => new Date(Date.now() + n * hour).toISOString();
+    const fv = (expiresAt: string, at?: number) =>
+      validatePart("fanvue", { text: "hi", media: [] }, { expiresAt }, undefined, { at });
+    expect(fv(inHours(2))).toEqual([]);
+    expect(fv(inHours(-2))).toEqual(["Fanvue: the post must expire after it goes out"]);
+    expect(fv(inHours(2), Date.now() + 3 * hour)).toEqual(["Fanvue: the post must expire after it goes out"]);
+    for (const bad of ["soon", "2099-01-01T10:00", "2099-01-01"]) {
+      expect(fv(bad)).toEqual(["Fanvue: expiry must be a date and time with a timezone"]);
     }
   });
   it("reads XenForo thread and forum URLs", () => {

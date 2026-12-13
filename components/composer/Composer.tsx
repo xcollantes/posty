@@ -88,6 +88,9 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
     });
   };
 
+  // When the post goes out, for options that depend on it (Fanvue's expiry).
+  const goesOut = when === "queue" ? nextSlot : when === "time" ? time : null;
+  const at = goesOut ? new Date(goesOut).getTime() : undefined;
   const errors = [
     ...new Set(
       selectedAccounts.flatMap((a) => {
@@ -98,6 +101,7 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
             { text: part.text, media: part.mediaIds.map((id) => media[id]).filter(Boolean) },
             options[a.socialAccountId] ?? {},
             a.meta,
+            { at },
           ),
         );
       }),

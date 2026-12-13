@@ -194,7 +194,8 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
     {
       description:
         "Returns the user, their timezone and the current local time, and this workspace's connected accounts with their " +
-        "character and media limits and valid options (including Pinterest boards), its posting queue, and its tags.",
+        "character and media limits and valid options (including Pinterest boards, DeviantArt folders and tiers, and " +
+        "Fanvue collections), its posting queue, and its tags.",
       inputSchema: z.object(workspace),
       annotations: READ_ONLY,
     },

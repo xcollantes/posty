@@ -5,6 +5,8 @@ import { codePoints, countWithUrls, graphemes, threadsCount, utf8Bytes } from "@
 import {
   DEVIANTART_OPTIONS,
   deviantArtErrors,
+  FANVUE_OPTIONS,
+  fanvueErrors,
   FIRST_COMMENT,
   listOf,
 } from "./options";
@@ -290,35 +292,7 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
     threads: false,
     firstComment: true,
     connectKind: "oauth",
-    options: [
-      {
-        key: "audience",
-        label: "Audience",
-        type: "select",
-        default: "subscribers",
-        choices: [
-          { value: "subscribers", label: "Subscribers only" },
-          { value: "followers-and-subscribers", label: "Followers and subscribers" },
-        ],
-      },
-      {
-        key: "price",
-        label: "Price (USD)",
-        type: "text",
-        help: "Locks the files until a fan pays, e.g. 9.99. At least 3.00. Leave empty for no extra charge.",
-      },
-      {
-        key: "teaser",
-        label: "First file is the free teaser",
-        type: "checkbox",
-        help: "Shown before a fan pays. Needs a price and at least one more file.",
-        choices: [
-          { value: "true", label: "Yes" },
-          { value: "false", label: "No" },
-        ],
-      },
-      { ...FIRST_COMMENT, help: "Posted as a comment right after publishing. Up to 600 characters." },
-    ],
+    options: FANVUE_OPTIONS,
   },
   bluesky: {
     id: "bluesky",
@@ -457,30 +431,6 @@ export function maxCharsFor(id: NetworkId, meta?: Record<string, unknown>): numb
   return NETWORKS[id].maxChars;
 }
 
-/** A Fanvue price in cents, from dollars like "9.99" or "$9". Null if it isn't one. */
-export function fanvueCents(raw = ""): number | null {
-  const m = raw.trim().match(/^\$?(\d+(?:\.\d{1,2})?)$/);
-  return m ? Math.round(Number(m[1]) * 100) : null;
-}
-
-/** Problems with a Fanvue post's options. The publisher checks these too. */
-export function fanvueErrors(options: Record<string, string>, mediaCount: number): string[] {
-  const errors: string[] = [];
-  const priced = Boolean(options.price?.trim());
-  const cents = fanvueCents(options.price);
-  if (priced && cents === null) errors.push("Fanvue: price must be in dollars, like 9.99");
-  if (cents !== null && cents < 300) errors.push("Fanvue: price must be at least $3.00");
-  if (priced && !mediaCount) errors.push("Fanvue: a price needs an image or video");
-  if (options.teaser === "true") {
-    if (!priced) errors.push("Fanvue: a teaser needs a price");
-    if (mediaCount < 2) errors.push("Fanvue: a teaser needs at least one more file");
-  }
-  if (codePoints(options.firstComment?.trim() ?? "") > 600) {
-    errors.push("Fanvue: first comment is over 600 characters");
-  }
-  return errors;
-}
-
 /**
  * The thread or forum a XenForo URL points at, with friendly URLs
  * (/threads/title.123/) or without (index.php?threads/title.123/). A post
@@ -502,7 +452,7 @@ export const bareHost = (host: string) => host.replace(/^www\./, "");
 
 /** The parts of an account's meta safe to show. The rest can hold secrets. */
 export function safeMeta(meta: Record<string, unknown>): Record<string, unknown> {
-  const safe = ["boards", "galleries", "tiers", "maxChars", "maxMedia", "subscriptionType", "handle", "forumUrl"];
+  const safe = ["boards", "galleries", "tiers", "collections", "maxChars", "maxMedia", "subscriptionType", "handle", "forumUrl"];
   return Object.fromEntries(Object.entries(meta).filter(([k]) => safe.includes(k)));
 }
 
@@ -530,12 +480,16 @@ export function optionErrors(id: NetworkId, options: Record<string, string>): st
 
 export type MediaLike = { kind: "image" | "video"; mime: string; width: number | null; height: number | null };
 
-/** Problems with a post part for a network, as human-readable strings. */
+/**
+ * Problems with a post part for a network, as human-readable strings. `at`
+ * is when the post goes out (default: now).
+ */
 export function validatePart(
   id: NetworkId,
   part: { text: string; media: MediaLike[] },
   options: Record<string, string>,
   meta?: Record<string, unknown>,
+  { at }: { at?: number } = {},
 ): string[] {
   const n = NETWORKS[id];
   const errors: string[] = [];
@@ -587,6 +541,6 @@ export function validatePart(
   }
   if (id === "xenforo" && (options.title ?? "").length > 150) errors.push("XenForo forum: title is over 150 characters");
   if (id === "deviantart") errors.push(...deviantArtErrors(options, meta));
-  if (id === "fanvue") errors.push(...fanvueErrors(options, part.media.length));
+  if (id === "fanvue") errors.push(...fanvueErrors(options, part.media, at));
   return [...new Set(errors)];
 }
