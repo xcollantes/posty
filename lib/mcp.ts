@@ -57,7 +57,10 @@ const target = z.object({
   options: z
     .record(z.string(), z.string())
     .default({})
-    .describe("Network options for this account. list_accounts shows the valid keys and choices"),
+    .describe(
+      "Network options for this account. list_accounts shows the valid keys, types and choices. Values are strings: " +
+        "multi takes choices separated by commas, checkbox takes true or false, datetime takes ISO 8601 with a UTC offset",
+    ),
   parts: z.array(part).min(1).optional().describe("Different text or media for just this account"),
 });
 type TargetArg = z.infer<typeof target>;
@@ -241,6 +244,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
             options: info.options.map((f) => ({
               key: f.key,
               label: f.label,
+              type: f.type,
               required: f.required ?? false,
               default: f.default,
               help: f.help,

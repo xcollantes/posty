@@ -2,6 +2,7 @@
 // per-post options the composer shows. Server code lives in ./<id>.ts.
 import twitter from "twitter-text";
 import { codePoints, countWithUrls, graphemes, threadsCount, utf8Bytes } from "@/lib/text";
+import { listOf } from "./options";
 
 export const NETWORK_IDS = [
   "facebook",
@@ -23,13 +24,16 @@ export type NetworkId = (typeof NETWORK_IDS)[number];
 export type OptionField = {
   key: string;
   label: string;
-  type: "select" | "text" | "textarea" | "checkbox";
+  /** multi: comma-separated choices; datetime: ISO 8601 with an offset. */
+  type: "select" | "multi" | "text" | "textarea" | "checkbox" | "datetime";
   choices?: { value: string; label: string }[];
   /** Load choices from the account's meta (e.g. Pinterest boards). */
   choicesFromMeta?: string;
   default?: string;
   required?: boolean;
   help?: string;
+  /** Collapsible group in the composer. Absent = always shown. */
+  section?: string;
 };
 
 export type NetworkInfo = {
@@ -554,8 +558,11 @@ export function optionErrors(id: NetworkId, options: Record<string, string>): st
       const valid = fields.map((f) => f.key).join(", ") || "none";
       return [`${label}: unknown option "${key}" (valid: ${valid})`];
     }
-    if (field.choices && !field.choices.some((c) => c.value === value)) {
-      return [`${label}: ${key} must be one of ${field.choices.map((c) => c.value).join(", ")}`];
+    const multi = field.type === "multi";
+    const values = multi ? listOf(value) : [value];
+    if (field.choices && !values.every((v) => field.choices!.some((c) => c.value === v))) {
+      const valid = field.choices.map((c) => c.value).join(", ");
+      return [`${label}: ${key} must be one ${multi ? "or more " : ""}of ${valid}`];
     }
     return [];
   });
