@@ -99,6 +99,13 @@ const ctx = (options: Record<string, string> = {}): PublishContext => ({
   log: () => {},
 });
 
+const choice = (value: string) => ({ value, label: value });
+const folder = (folderid: string, name: string, over: object = {}) => ({
+  folderid,
+  parent: null,
+  name,
+  ...over,
+});
 const part = { text: "About this piece", media: [image] };
 const formOf = (call: Call) => new URLSearchParams(String(call.init.body));
 
@@ -161,6 +168,182 @@ describe("deviantart publish", () => {
     expect(form.get("is_mature")).toBe("true");
     expect(form.get("mature_level")).toBe("strict");
     expect(form.get("is_ai_generated")).toBe("true");
+  });
+
+  it("sends every option", async () => {
+    const calls = stubFetch([
+      [
+        /\/user\/whois$/,
+        () =>
+          json({
+            results: [
+              { userid: "G-1", username: "OC-Club", type: "group" },
+              { userid: "G-2", username: "Artists", type: "group" },
+            ],
+          }),
+      ],
+      [
+        /\/gallery\/folders\?username=oc-club/,
+        () => json({ results: [folder("GF-1", "Featured")], has_more: false }),
+      ],
+      [
+        /\/gallery\/folders\?username=Artists/,
+        () => json({ results: [folder("GF-2", "New / Old")], has_more: false }),
+      ],
+      [/\/stash\/submit$/, submitted],
+      [/\/stash\/publish$/, published],
+    ]);
+
+    await deviantart.publish(
+      { ...acct, meta: { galleries: [choice("F1"), choice("F2")] } },
+      part,
+      ctx({
+        audience: "everyone",
+        mature: "moderate",
+        matureReasons: "nudity,gore",
+        noAi: "true",
+        character: "Ava, Ben",
+        object: "Sword",
+        model: "someone",
+        artist: "Hokusai",
+        location: "Kyoto",
+        galleries: "F1,F2",
+        feature: "false",
+        groups: "oc-club / featured\nArtists / New / Old",
+        size: "6",
+        watermark: "true",
+        allowComments: "false",
+        allowDownload: "true",
+        license: "by-nc-sa",
+        originalUrl: "https://example.com/art",
+      }),
+    );
+
+    const upload = calls.at(-2)!.init.body as FormData;
+    expect(upload.get("original_url")).toBe("https://example.com/art");
+    expect(upload.get("noai")).toBe("true");
+
+    expect([...formOf(calls.at(-1)!)]).toEqual([
+      ["itemid", "42"],
+      ["is_mature", "true"],
+      ["mature_level", "moderate"],
+      ["mature_classification[]", "nudity"],
+      ["mature_classification[]", "gore"],
+      ["noai", "true"],
+      ["subject_tags[]", "Ava"],
+      ["subject_tag_types[]", "4"],
+      ["subject_tags[]", "Ben"],
+      ["subject_tag_types[]", "4"],
+      ["subject_tags[]", "Sword"],
+      ["subject_tag_types[]", "3"],
+      ["subject_tags[]", "someone"],
+      ["subject_tag_types[]", "1"],
+      ["subject_tags[]", "Hokusai"],
+      ["subject_tag_types[]", "5"],
+      ["location_tag", "Kyoto"],
+      ["galleryids[]", "F1"],
+      ["galleryids[]", "F2"],
+      ["feature", "false"],
+      ["groups[]", "G-1"],
+      ["group_folders[]", "GF-1"],
+      ["groups[]", "G-2"],
+      ["group_folders[]", "GF-2"],
+      ["display_resolution", "6"],
+      ["add_watermark", "true"],
+      ["allow_comments", "false"],
+      ["allow_free_download", "true"],
+      ["license_options[creative_commons]", "true"],
+      ["license_options[commercial]", "false"],
+      ["license_options[modify]", "share"],
+      ["agree_submission", "1"],
+      ["agree_tos", "1"],
+    ]);
+  });
+
+  it("maps each Creative Commons license", async () => {
+    const terms: Record<string, string[]> = {
+      none: [],
+      by: ["true", "true", "yes"],
+      "by-sa": ["true", "true", "share"],
+      "by-nd": ["true", "true", "no"],
+      "by-nc": ["true", "false", "yes"],
+      "by-nc-nd": ["true", "false", "no"],
+    };
+    for (const [license, expected] of Object.entries(terms)) {
+      const calls = stubFetch([
+        [/\/stash\/submit$/, submitted],
+        [/\/stash\/publish$/, published],
+      ]);
+      await deviantart.publish(acct, part, ctx({ license }));
+      const sent = [...formOf(calls[1])]
+        .filter(([k]) => k.startsWith("license_options"))
+        .map(([, v]) => v);
+      expect(sent, license).toEqual(expected);
+    }
+  });
+
+  it("saves a private draft for subscribers and never publishes it", async () => {
+    const calls = stubFetch([[/\/stash\/submit$/, submitted]]);
+    const tiers = [
+      { value: "T1", label: "Gold ($5)" },
+      { value: "T2", label: "Silver ($2)" },
+    ];
+
+    const res = await deviantart.publish(
+      { ...acct, meta: { tiers } },
+      part,
+      ctx({ audience: "subscribers", tiers: "T1,T2", aiGenerated: "true" }),
+    );
+
+    expect(calls.map((c) => c.url)).toEqual([`${API}/stash/submit`]);
+    const upload = calls[0].init.body as FormData;
+    expect(upload.get("is_ai_generated")).toBe("true");
+    expect(res.id).toBe("stash:42");
+    expect(res.url).toBe("https://www.deviantart.com/studio");
+    expect(res.note).toContain("Not public yet");
+    expect(res.note).toContain("Gold ($5), Silver ($2)");
+  });
+
+  it("refuses options that could make the wrong post public", async () => {
+    const calls = stubFetch([]);
+    const bad: Record<string, string>[] = [
+      { tiers: "T1" },
+      { audience: "subscriber", tiers: "T1" },
+      { audience: "Subscribers" },
+      { galleries: "PREMIUM" },
+      { mature: "very" },
+    ];
+    for (const options of bad) {
+      await expect(
+        deviantart.publish(acct, part, ctx(options)),
+      ).rejects.toThrow(/^DeviantArt: /);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("finds groups and their folders before uploading anything", async () => {
+    let calls = stubFetch([
+      [/\/user\/whois$/, () => json({ results: [] })],
+    ]);
+    await expect(
+      deviantart.publish(acct, part, ctx({ groups: "Nope / Featured" })),
+    ).rejects.toThrow('DeviantArt: no group called "Nope"');
+    expect(calls).toHaveLength(1);
+
+    calls = stubFetch([
+      [
+        /\/user\/whois$/,
+        () => json({ results: [{ userid: "G-1", username: "OC-Club" }] }),
+      ],
+      [
+        /\/gallery\/folders\?/,
+        () => json({ results: [folder("GF-1", "Featured")], has_more: false }),
+      ],
+    ]);
+    await expect(
+      deviantart.publish(acct, part, ctx({ groups: "OC-Club / Nope" })),
+    ).rejects.toThrow('DeviantArt: OC-Club has no folder called "Nope"');
+    expect(calls.some((c) => c.url.includes("/stash/"))).toBe(false);
   });
 
   it("stops when an upload reports an error with HTTP 200", async () => {
@@ -305,7 +488,94 @@ describe("deviantart connect", () => {
   });
 });
 
+describe("deviantart folders and tiers", () => {
+  it("lists folders and active tiers, without premium folders", async () => {
+    const premium = { type: "paid", has_access: true, gallery_id: "9" };
+    const calls = stubFetch([
+      [
+        /\/gallery\/folders\?.*offset=0/,
+        () =>
+          json({
+            results: [
+              folder("F1", "Sketches", {
+                subfolders: [folder("F2", "2026", { parent: "F1" })],
+              }),
+              folder("P1", "Paid", {
+                premium_folder_data: premium,
+                subfolders: [folder("P2", "Inside paid", { parent: "P1" })],
+              }),
+            ],
+            has_more: true,
+            next_offset: 50,
+          }),
+      ],
+      [
+        /\/gallery\/folders\?.*offset=50/,
+        () =>
+          json({
+            results: [
+              folder("F3", "Fan art"),
+              folder("F2", "2026", { parent: "F1" }),
+            ],
+            has_more: false,
+            next_offset: null,
+          }),
+      ],
+      [
+        /\/user\/tiers\/me$/,
+        () =>
+          json({
+            results: [
+              {
+                deviationid: "T1",
+                title: "Gold",
+                tier: { state: "active", dollar_price: "5.00" },
+              },
+              { deviationid: "T2", title: "Old", tier: { state: "deleted" } },
+              { deviationid: "T3", title: "Free", tier: {} },
+            ],
+          }),
+      ],
+    ]);
+
+    expect(await deviantart.refreshMeta!(acct)).toEqual({
+      galleries: [
+        { value: "F1", label: "Sketches" },
+        { value: "F2", label: "Sketches / 2026" },
+        { value: "F3", label: "Fan art" },
+      ],
+      tiers: [
+        { value: "T1", label: "Gold ($5.00)" },
+        { value: "T3", label: "Free" },
+      ],
+    });
+    expect(
+      new Headers(calls[0].init.headers).get("Authorization"),
+    ).toBe("Bearer tok");
+  });
+
+  it("still lists folders when the account has no tiers", async () => {
+    stubFetch([
+      [
+        /\/gallery\/folders\?/,
+        () => json({ results: [folder("F1", "Sketches")], has_more: false }),
+      ],
+      [/\/user\/tiers\//, () => json({ error: "nope" }, { status: 400 })],
+    ]);
+    expect(await deviantart.refreshMeta!(acct)).toEqual({
+      galleries: [{ value: "F1", label: "Sketches" }],
+      tiers: [],
+    });
+  });
+});
+
 describe("deviantart metrics", () => {
+  it("has none for a draft that isn't a deviation yet", async () => {
+    const calls = stubFetch([]);
+    expect(await deviantart.metrics!(acct, "stash:42")).toEqual({});
+    expect(calls).toHaveLength(0);
+  });
+
   it("maps deviation stats", async () => {
     const calls = stubFetch([
       [

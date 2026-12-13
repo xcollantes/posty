@@ -197,6 +197,42 @@ describe("validation", () => {
     expect(fv({ firstComment: "a".repeat(601) })).toEqual(["Fanvue: first comment is over 600 characters"]);
     expect(optionErrors("fanvue", { audience: "everyone", teaser: "yes" })).toHaveLength(2);
   });
+  it("checks every value of a multiple choice option", () => {
+    expect(optionErrors("deviantart", { matureReasons: "nudity,gore" })).toEqual([]);
+    expect(optionErrors("deviantart", { matureReasons: "" })).toEqual([]);
+    expect(optionErrors("deviantart", { matureReasons: "nudity,nope" })).toEqual([
+      "DeviantArt: matureReasons must be one or more of nudity, sexual, gore, language, ideology",
+    ]);
+  });
+  it("checks DeviantArt mature reasons, folders, groups and source link", () => {
+    const meta = { galleries: [{ value: "F1", label: "Sketches" }] };
+    const da = (options: Record<string, string>) =>
+      validatePart("deviantart", { text: "hi", media: [img(100, 100)] }, { title: "Art", ...options }, meta);
+    expect(da({ mature: "strict", matureReasons: "nudity" })).toEqual([]);
+    expect(da({ mature: "none", matureReasons: "nudity" })).toEqual([
+      "DeviantArt: mature reasons need a mature content level",
+    ]);
+    expect(da({ galleries: "F1" })).toEqual([]);
+    expect(da({ galleries: "F1,PREMIUM" })).toEqual([
+      "DeviantArt: choose gallery folders from this account's list",
+    ]);
+    expect(da({ groups: "OC-Club / Featured\n\nArtists / New / Old" })).toEqual([]);
+    expect(da({ groups: "OC-Club" })).toEqual(["DeviantArt: write each group as Group / Folder"]);
+    expect(da({ originalUrl: "https://example.com/art" })).toEqual([]);
+    expect(da({ originalUrl: "javascript:alert(1)" })).toEqual(["DeviantArt: source link must be a web address"]);
+  });
+  it("never lets a DeviantArt tier be picked on a public post", () => {
+    const da = (options: Record<string, string>) =>
+      validatePart("deviantart", { text: "hi", media: [img(100, 100)] }, { title: "Art", ...options });
+    expect(da({ audience: "subscribers", tiers: "T1" })).toEqual([]);
+    expect(da({ audience: "subscribers" })).toEqual(["DeviantArt: pick at least one subscription tier"]);
+    const everyone: Record<string, string>[] = [{}, { audience: "everyone" }];
+    for (const audience of everyone) {
+      expect(da({ ...audience, tiers: "T1" })).toEqual([
+        "DeviantArt: a tier needs Who can see it set to Subscribers",
+      ]);
+    }
+  });
   it("reads XenForo thread and forum URLs", () => {
     expect(xenforoTarget("https://www.forum.example.com/threads/hello-2.0-world.123/page-4")).toEqual({
       kind: "thread",

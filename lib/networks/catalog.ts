@@ -2,7 +2,12 @@
 // per-post options the composer shows. Server code lives in ./<id>.ts.
 import twitter from "twitter-text";
 import { codePoints, countWithUrls, graphemes, threadsCount, utf8Bytes } from "@/lib/text";
-import { listOf } from "./options";
+import {
+  DEVIANTART_OPTIONS,
+  deviantArtErrors,
+  FIRST_COMMENT,
+  listOf,
+} from "./options";
 
 export const NETWORK_IDS = [
   "facebook",
@@ -57,13 +62,6 @@ export type NetworkInfo = {
 };
 
 const IMG = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-const FIRST_COMMENT: OptionField = {
-  key: "firstComment",
-  label: "First comment",
-  type: "textarea",
-  help: "Posted as a reply/comment right after publishing.",
-};
-
 export const NETWORKS: Record<NetworkId, NetworkInfo> = {
   facebook: {
     id: "facebook",
@@ -275,37 +273,7 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
     threads: false,
     firstComment: false,
     connectKind: "oauth",
-    options: [
-      { key: "title", label: "Title", type: "text", required: true, help: "Up to 50 characters." },
-      {
-        key: "tags",
-        label: "Tags",
-        type: "text",
-        help: "Letters, numbers and underscores, separated by spaces or commas.",
-      },
-      {
-        key: "mature",
-        label: "Mature content",
-        type: "select",
-        default: "none",
-        choices: [
-          { value: "none", label: "None" },
-          { value: "moderate", label: "Moderate" },
-          { value: "strict", label: "Strict" },
-        ],
-      },
-      {
-        key: "aiGenerated",
-        label: "AI-generated",
-        type: "checkbox",
-        // Reason: optionErrors checks these, so an MCP client sending "yes"
-        // gets an error instead of silently losing the label.
-        choices: [
-          { value: "true", label: "Yes" },
-          { value: "false", label: "No" },
-        ],
-      },
-    ],
+    options: DEVIANTART_OPTIONS,
   },
   fanvue: {
     id: "fanvue",
@@ -489,14 +457,6 @@ export function maxCharsFor(id: NetworkId, meta?: Record<string, unknown>): numb
   return NETWORKS[id].maxChars;
 }
 
-/** Tags from the composer's free-text field, without any leading "#". */
-export function deviantArtTags(raw = ""): string[] {
-  return raw
-    .split(/[\s,]+/)
-    .map((tag) => tag.replace(/^#/, ""))
-    .filter(Boolean);
-}
-
 /** A Fanvue price in cents, from dollars like "9.99" or "$9". Null if it isn't one. */
 export function fanvueCents(raw = ""): number | null {
   const m = raw.trim().match(/^\$?(\d+(?:\.\d{1,2})?)$/);
@@ -542,7 +502,7 @@ export const bareHost = (host: string) => host.replace(/^www\./, "");
 
 /** The parts of an account's meta safe to show. The rest can hold secrets. */
 export function safeMeta(meta: Record<string, unknown>): Record<string, unknown> {
-  const safe = ["boards", "maxChars", "maxMedia", "subscriptionType", "handle", "forumUrl"];
+  const safe = ["boards", "galleries", "tiers", "maxChars", "maxMedia", "subscriptionType", "handle", "forumUrl"];
   return Object.fromEntries(Object.entries(meta).filter(([k]) => safe.includes(k)));
 }
 
@@ -626,12 +586,7 @@ export function validatePart(
     else if (target.kind === "forum" && !options.title?.trim()) errors.push("XenForo forum: a new thread needs a title");
   }
   if (id === "xenforo" && (options.title ?? "").length > 150) errors.push("XenForo forum: title is over 150 characters");
-  if (id === "deviantart") {
-    if ((options.title ?? "").length > 50) errors.push("DeviantArt: title is over 50 characters");
-    if (deviantArtTags(options.tags).some((tag) => !/^\w+$/.test(tag))) {
-      errors.push("DeviantArt: tags can use only letters, numbers and underscores");
-    }
-  }
+  if (id === "deviantart") errors.push(...deviantArtErrors(options, meta));
   if (id === "fanvue") errors.push(...fanvueErrors(options, part.media.length));
   return [...new Set(errors)];
 }
