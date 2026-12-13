@@ -11,6 +11,7 @@ process.env.DATABASE_URL ??= "postgres://posty:posty@localhost:5432/posty";
 const calls: { text: string; replyTo?: string }[] = [];
 const sentOptions: Record<string, string>[] = [];
 let script: ((text: string) => void) | null = null;
+let note: string | undefined;
 vi.mock("@/lib/networks", async () => {
   const { NETWORKS } = await import("@/lib/networks/catalog");
   const fake = {
@@ -21,7 +22,7 @@ vi.mock("@/lib/networks", async () => {
       calls.push({ text: part.text, replyTo: ctx.replyTo?.parent.id });
       sentOptions.push(ctx.options);
       script?.(part.text);
-      return { id: `id-${calls.length}`, url: `https://example.social/${calls.length}` };
+      return { id: `id-${calls.length}`, url: `https://example.social/${calls.length}`, note };
     },
   };
   return { networks: { mastodon: fake }, getNetwork: () => fake };
@@ -79,6 +80,7 @@ describe.skipIf(!reachable)("publisher", () => {
     calls.length = 0;
     sentOptions.length = 0;
     script = null;
+    note = undefined;
     // Isolate: nothing else should be due while a test runs.
     await db.update(schema.posts).set({ status: "draft" }).where(eq(schema.posts.status, "scheduled"));
   });
@@ -112,6 +114,14 @@ describe.skipIf(!reachable)("publisher", () => {
 
     expect(calls.map((c) => c.text)).toEqual(["one", "more"]);
     expect(sentOptions).toEqual([options, options]);
+  });
+
+  it("keeps a network's note on a published post", async () => {
+    const { targetIds } = await makePost(["one"]);
+    note = "Not public yet";
+    await claimDue(10);
+    await publishTarget(targetIds[0]);
+    expect(await target(targetIds[0])).toMatchObject({ status: "published", error: "Not public yet" });
   });
 
   it("retries a retryable error when nothing went live", async () => {

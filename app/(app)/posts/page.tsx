@@ -263,7 +263,13 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
                                 )}
                               </div>
                               {t.error && (
-                                <p className="mt-0.5 line-clamp-2 break-words text-xs text-danger" title={t.error}>
+                                <p
+                                  className={`mt-0.5 break-words text-xs ${
+                                    // On a live post this is a note with something to do, so show all of it.
+                                    t.status === "published" ? "text-fg" : "line-clamp-2 text-danger"
+                                  }`}
+                                  title={t.error}
+                                >
                                   {t.error}
                                 </p>
                               )}

@@ -75,6 +75,7 @@ export async function publishTarget(postTargetId: string): Promise<void> {
 
   let first: PublishResult | null = null;
   let last: PublishResult | null = null;
+  const notes: string[] = [];
   try {
     if (!account.isActive) throw new NetworkError("Account is disabled");
     const acct = await withFreshToken(account.socialAccountId);
@@ -101,9 +102,9 @@ export async function publishTarget(postTargetId: string): Promise<void> {
           .where(eq(schema.postTargets.postTargetId, postTargetId));
       }
       last = result;
+      if (result.note) notes.push(result.note);
     }
 
-    let note: string | null = null;
     const comment = options.firstComment?.trim();
     if (comment && first && last) {
       try {
@@ -112,19 +113,19 @@ export async function publishTarget(postTargetId: string): Promise<void> {
           await network.publish(acct, { text: comment, media: [] }, {
             idempotencyKey: `${postTargetId}-comment`,
             // Reason: the comment must reach no one the post doesn't, e.g. on
-            // a followers-only Mastodon post.
+            // a followers-only Mastodon post or an X post for subscribers.
             options,
             replyTo: { root: first, parent: last },
             log: (m) => log(`${label}: ${m}`),
           });
         }
       } catch (err) {
-        note = `Published, but the first comment failed: ${(err as Error).message}`;
+        notes.push(`Published, but the first comment failed: ${(err as Error).message}`);
       }
     }
     await db
       .update(schema.postTargets)
-      .set({ status: "published", publishedAt: new Date(), error: note, lockedAt: null })
+      .set({ status: "published", publishedAt: new Date(), error: notes.join(" ") || null, lockedAt: null })
       .where(eq(schema.postTargets.postTargetId, postTargetId));
     log(`${label}: published ${first?.url ?? ""}`);
   } catch (err) {

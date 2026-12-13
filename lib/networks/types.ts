@@ -41,9 +41,10 @@ export type Part = { text: string; media: MediaItem[] };
 
 /**
  * Result of publishing one part. `extra` carries network-specific data the
- * next reply needs (e.g. Bluesky's cid).
+ * next reply needs (e.g. Bluesky's cid). `note` is shown on the post in Posty:
+ * something to finish by hand, or a step that failed after it went live.
  */
-export type PublishResult = { id: string; url: string; extra?: Record<string, unknown> };
+export type PublishResult = { id: string; url: string; extra?: Record<string, unknown>; note?: string };
 
 export type PublishContext = {
   /** Per-target per-part key, stable across retries (idempotency). */
