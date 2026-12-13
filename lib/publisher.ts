@@ -111,7 +111,9 @@ export async function publishTarget(postTargetId: string): Promise<void> {
         else if (network.info.threads) {
           await network.publish(acct, { text: comment, media: [] }, {
             idempotencyKey: `${postTargetId}-comment`,
-            options: {},
+            // Reason: the comment must reach no one the post doesn't, e.g. on
+            // a followers-only Mastodon post.
+            options,
             replyTo: { root: first, parent: last },
             log: (m) => log(`${label}: ${m}`),
           });

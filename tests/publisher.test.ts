@@ -9,6 +9,7 @@ process.env.DATABASE_URL ??= "postgres://posty:posty@localhost:5432/posty";
 
 // A fake thread-capable network whose behaviour each test scripts.
 const calls: { text: string; replyTo?: string }[] = [];
+const sentOptions: Record<string, string>[] = [];
 let script: ((text: string) => void) | null = null;
 vi.mock("@/lib/networks", async () => {
   const { NETWORKS } = await import("@/lib/networks/catalog");
@@ -16,8 +17,9 @@ vi.mock("@/lib/networks", async () => {
     id: "mastodon",
     info: NETWORKS.mastodon,
     connect: { kind: "form", fields: [], verify: async () => [] },
-    async publish(_acct: unknown, part: { text: string }, ctx: { replyTo?: { parent: { id: string } } }) {
+    async publish(_acct: unknown, part: { text: string }, ctx: { options: Record<string, string>; replyTo?: { parent: { id: string } } }) {
       calls.push({ text: part.text, replyTo: ctx.replyTo?.parent.id });
+      sentOptions.push(ctx.options);
       script?.(part.text);
       return { id: `id-${calls.length}`, url: `https://example.social/${calls.length}` };
     },
@@ -75,6 +77,7 @@ describe.skipIf(!reachable)("publisher", () => {
 
   beforeEach(async () => {
     calls.length = 0;
+    sentOptions.length = 0;
     script = null;
     // Isolate: nothing else should be due while a test runs.
     await db.update(schema.posts).set({ status: "draft" }).where(eq(schema.posts.status, "scheduled"));
@@ -96,6 +99,19 @@ describe.skipIf(!reachable)("publisher", () => {
     expect(t.status).toBe("published");
     expect(t.url).toBe("https://example.social/1");
     expect((await post(postId)).status).toBe("published");
+  });
+
+  it("posts the first comment with the post's own options", async () => {
+    // Without them, a followers-only post got a public first comment.
+    const { targetIds } = await makePost(["one"]);
+    const options = { visibility: "private", firstComment: "more" };
+    await db.update(schema.postTargets).set({ options }).where(eq(schema.postTargets.postTargetId, targetIds[0]));
+
+    await claimDue(10);
+    await publishTarget(targetIds[0]);
+
+    expect(calls.map((c) => c.text)).toEqual(["one", "more"]);
+    expect(sentOptions).toEqual([options, options]);
   });
 
   it("retries a retryable error when nothing went live", async () => {
