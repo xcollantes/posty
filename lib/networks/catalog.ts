@@ -9,6 +9,8 @@ import {
   fanvueErrors,
   FIRST_COMMENT,
   listOf,
+  X_OPTIONS,
+  xErrors,
 } from "./options";
 
 export const NETWORK_IDS = [
@@ -64,6 +66,7 @@ export type NetworkInfo = {
 };
 
 const IMG = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+
 export const NETWORKS: Record<NetworkId, NetworkInfo> = {
   facebook: {
     id: "facebook",
@@ -154,7 +157,7 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
     threads: true,
     firstComment: true,
     connectKind: "oauth",
-    options: [FIRST_COMMENT],
+    options: X_OPTIONS,
     warning: "X API is pay-per-use: about $0.015 per post, $0.20 if the post contains a link.",
   },
   linkedin: {
@@ -481,15 +484,16 @@ export function optionErrors(id: NetworkId, options: Record<string, string>): st
 export type MediaLike = { kind: "image" | "video"; mime: string; width: number | null; height: number | null };
 
 /**
- * Problems with a post part for a network, as human-readable strings. `at`
- * is when the post goes out (default: now).
+ * Problems with a post part for a network, as human-readable strings.
+ * `first` is false for a thread's later parts; `at` is when the post goes
+ * out (default: now).
  */
 export function validatePart(
   id: NetworkId,
   part: { text: string; media: MediaLike[] },
   options: Record<string, string>,
   meta?: Record<string, unknown>,
-  { at }: { at?: number } = {},
+  { first = true, at }: { first?: boolean; at?: number } = {},
 ): string[] {
   const n = NETWORKS[id];
   const errors: string[] = [];
@@ -542,5 +546,6 @@ export function validatePart(
   if (id === "xenforo" && (options.title ?? "").length > 150) errors.push("XenForo forum: title is over 150 characters");
   if (id === "deviantart") errors.push(...deviantArtErrors(options, meta));
   if (id === "fanvue") errors.push(...fanvueErrors(options, part.media, at));
+  if (id === "x" && first) errors.push(...xErrors(options, part.media));
   return [...new Set(errors)];
 }

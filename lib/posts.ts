@@ -46,9 +46,10 @@ export async function validateTargets(targets: TargetInput[], parts: PostPart[],
     const network = acct.network as NetworkId;
     const content = t.override ? cleanParts(t.override.parts) : parts;
     const used = NETWORKS[network].threads ? content : content.slice(0, 1);
-    for (const part of used) {
+    for (const [i, part] of used.entries()) {
       const media = await loadMedia(part.mediaIds);
-      errors.push(...validatePart(network, { text: part.text, media }, t.options ?? {}, acct.meta, { at: at?.getTime() }));
+      const when = { first: i === 0, at: at?.getTime() };
+      errors.push(...validatePart(network, { text: part.text, media }, t.options ?? {}, acct.meta, when));
     }
   }
   return [...new Set(errors)];

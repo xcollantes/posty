@@ -68,6 +68,7 @@ describe.runIf(reachable)("MCP tools", () => {
   let mastodon = "";
   let pinterest = "";
   let fanvue = "";
+  let x = "";
   let imageId = "";
 
   const makeAccount = async (network: string, id: string, meta: object) => {
@@ -112,6 +113,7 @@ describe.runIf(reachable)("MCP tools", () => {
     mastodon = await makeAccount("mastodon", "m", { appPasswordEnc: "secret-in-meta", maxChars: 1000 });
     pinterest = await makeAccount("pinterest", "p", { boards: [{ value: "b1", label: "Recipes" }] });
     fanvue = await makeAccount("fanvue", "f", { collections: [{ value: "c1", label: "Promos" }] });
+    x = await makeAccount("x", "x", {});
   });
 
   beforeEach(async () => {
@@ -211,6 +213,17 @@ describe.runIf(reachable)("MCP tools", () => {
       });
       await refused("create_post", post(inHours(24)), /must expire after it goes out/);
       expect((await ok("create_post", post(inHours(72)))).status).toBe("scheduled");
+    });
+
+    it("allows media in later parts of an X thread that starts with a poll", async () => {
+      const thread = (first: object, second: object) => ({
+        parts: [{ text: "vote", ...first }, { text: "more", ...second }],
+        targets: [{ accountId: x, options: { pollChoices: "a\nb" } }],
+        mode: "schedule",
+        scheduledAt: new Date(Date.now() + 86_400_000).toISOString(),
+      });
+      await refused("create_post", thread({ mediaIds: [imageId] }, {}), /a poll can't have images or video/);
+      expect((await ok("create_post", thread({}, { mediaIds: [imageId] }))).status).toBe("scheduled");
     });
 
     it("never returns the workspace's app credentials", async () => {

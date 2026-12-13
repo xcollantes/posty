@@ -288,6 +288,50 @@ describe("validation", () => {
       expect(fv(bad)).toEqual(["Fanvue: expiry must be a date and time with a timezone"]);
     }
   });
+  it("checks X polls, clips, tags and communities on the first part only", () => {
+    const x = (options: Record<string, string>, media: ReturnType<typeof img>[] = [], first?: boolean) =>
+      validatePart("x", { text: "hi", media }, options, undefined, { first });
+    const one = [img(100, 100)];
+    expect(x({ replySettings: "everyone", pollDuration: "1440" }, one)).toEqual([]);
+
+    expect(x({ pollChoices: "a\nb" })).toEqual([]);
+    expect(x({ pollChoices: "a" })).toEqual(["X: a poll needs 2 to 4 choices, one per line"]);
+    expect(x({ pollChoices: `a\n${"b".repeat(26)}` })).toEqual(["X: poll choices can be up to 25 characters"]);
+    expect(x({ pollChoices: "a\nb" }, one)).toEqual(["X: a poll can't have images or video"]);
+    expect(x({ pollChoices: "a\nb" }, one, false)).toEqual([]);
+
+    const clip = { clipUrl: "https://x.com/me/status/123", clipStart: "10", clipEnd: "40" };
+    expect(x(clip)).toEqual([]);
+    expect(x({ clipStart: "10" })).toEqual(["X: a clip needs the URL of a post"]);
+    expect(x({ ...clip, clipUrl: "https://example.com" })).toEqual(["X: a clip needs the URL of a post"]);
+    for (const clipEnd of ["", "12", "71", "abc"]) {
+      expect(x({ ...clip, clipEnd })).toEqual(["X: a clip needs a start and end in seconds, 5 to 60 apart"]);
+    }
+    const alone = ["X: a clip can't be combined with media, a poll or a message button"];
+    expect(x(clip, one)).toEqual(alone);
+    expect(x({ ...clip, pollChoices: "a\nb" })).toEqual(alone);
+    expect(x({ ...clip, messageLink: "https://x.com/messages/compose?recipient_id=1" })).toEqual(alone);
+
+    expect(x({ tagUsers: "@ava, ben" }, one)).toEqual([]);
+    expect(x({ tagUsers: "@ava" })).toEqual(["X: tagging people needs an image"]);
+    expect(x({ tagUsers: "not-a-name" }, one)).toEqual(["X: tag up to 10 people by @username"]);
+    expect(x({ tagUsers: "a b c d e f g h i j k" }, one)).toEqual(["X: tag up to 10 people by @username"]);
+
+    expect(x({ community: "https://x.com/i/communities/99", shareWithFollowers: "true" })).toEqual([]);
+    expect(x({ community: "99" })).toEqual([]);
+    expect(x({ community: "artists" })).toEqual(["X: community must be its URL or ID"]);
+    expect(x({ shareWithFollowers: "true" })).toEqual(["X: sharing with followers needs a community"]);
+    expect(x({ messageLink: "dm me" })).toEqual(["X: message button link must be a web address"]);
+  });
+  it("won't share an X subscriber post with all followers", () => {
+    expect(
+      validatePart("x", { text: "hi", media: [] }, {
+        community: "99",
+        shareWithFollowers: "true",
+        subscribersOnly: "true",
+      }),
+    ).toEqual(["X: a subscribers-only post can't be shared with all followers"]);
+  });
   it("reads XenForo thread and forum URLs", () => {
     expect(xenforoTarget("https://www.forum.example.com/threads/hello-2.0-world.123/page-4")).toEqual({
       kind: "thread",

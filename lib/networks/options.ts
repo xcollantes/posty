@@ -344,3 +344,135 @@ export function fanvueErrors(options: Options, media: Kinds, at = Date.now()): s
   if (hasFanvuePoll(options)) errors.push(...fanvuePollErrors(options, media));
   return errors.map((e) => `Fanvue: ${e}`);
 }
+
+// ------------------------------------------------------------------------- X
+
+export const X_OPTIONS: OptionField[] = [
+  {
+    key: "replySettings",
+    label: "Who can reply",
+    type: "select",
+    default: "everyone",
+    choices: [
+      { value: "everyone", label: "Everyone" },
+      { value: "following", label: "Accounts you follow" },
+      { value: "verified", label: "Verified accounts" },
+      { value: "subscribers", label: "Subscribers" },
+      { value: "mentionedUsers", label: "Only accounts you mention" },
+    ],
+  },
+  check("subscribersOnly", "Subscribers only", { help: "Covers the whole thread. Needs Subscriptions turned on for your X account." }),
+  check("madeWithAi", "Contains AI-generated media"),
+  check("paidPartnership", "Paid partnership"),
+  FIRST_COMMENT,
+
+  {
+    key: "pollChoices",
+    label: "Choices",
+    type: "textarea",
+    section: "Poll",
+    help: "2 to 4, one per line, up to 25 characters. A poll can't have images or video.",
+  },
+  {
+    key: "pollDuration",
+    label: "Open for",
+    type: "select",
+    default: "1440",
+    section: "Poll",
+    // ponytail: presets only; X takes any number of minutes from 5 to 10080.
+    choices: [
+      { value: "5", label: "5 minutes" },
+      { value: "30", label: "30 minutes" },
+      { value: "60", label: "1 hour" },
+      { value: "360", label: "6 hours" },
+      { value: "720", label: "12 hours" },
+      { value: "1440", label: "1 day" },
+      { value: "4320", label: "3 days" },
+      { value: "10080", label: "7 days" },
+    ],
+  },
+
+  {
+    key: "community",
+    label: "Community",
+    type: "text",
+    section: "Community",
+    help: "Its URL or ID, e.g. https://x.com/i/communities/123. You must be a member.",
+  },
+  check("shareWithFollowers", "Also share with followers", { section: "Community" }),
+
+  {
+    key: "tagUsers",
+    label: "Tag people",
+    type: "text",
+    section: "More",
+    help: "Up to 10 @usernames. Needs an image. X charges about $0.01 to look up each person.",
+  },
+  { key: "placeId", label: "Place ID", type: "text", section: "More", help: "An X place ID. Location must be on in your X settings." },
+  {
+    key: "messageLink",
+    label: "Message button link",
+    type: "text",
+    section: "More",
+    help: "Adds a button that opens a direct message, e.g. https://x.com/messages/compose?recipient_id=123.",
+  },
+  {
+    key: "clipUrl",
+    label: "Clip from a post",
+    type: "text",
+    section: "More",
+    help: "The URL of a post with one video longer than 2 minutes. Can't be combined with media, a poll or a message button.",
+  },
+  { key: "clipStart", label: "Clip start (seconds)", type: "text", section: "More" },
+  { key: "clipEnd", label: "Clip end (seconds)", type: "text", section: "More", help: "5 to 60 seconds after the start." },
+];
+
+const numericId = (raw: string | undefined, path: string): string | null =>
+  raw?.trim().match(new RegExp(`^(?:https?://\\S+/${path}/)?(\\d{1,19})(?:[/?#]\\S*)?$`))?.[1] ?? null;
+
+/** The id in a community URL, or the id itself. */
+export const xCommunityId = (raw?: string) => numericId(raw, "communities");
+/** The id in a post URL, or the id itself. */
+export const xPostId = (raw?: string) => numericId(raw, "status");
+
+export const xUsernames = (raw = ""): string[] =>
+  raw
+    .split(/[\s,]+/)
+    .map((u) => u.replace(/^@/, ""))
+    .filter(Boolean);
+
+/** Problems with an X post's options. They're all for a thread's first part. */
+export function xErrors(options: Options, media: Kinds): string[] {
+  const errors: string[] = [];
+  const choices = linesOf(options.pollChoices);
+  const messageLink = options.messageLink?.trim();
+  if (options.clipUrl?.trim() || options.clipStart?.trim() || options.clipEnd?.trim()) {
+    const [start, end] = [options.clipStart, options.clipEnd].map((s) => (/^\d+$/.test(s?.trim() ?? "") ? Number(s) : NaN));
+    if (!xPostId(options.clipUrl)) errors.push("a clip needs the URL of a post");
+    else if (!(end - start >= 5 && end - start <= 60)) {
+      errors.push("a clip needs a start and end in seconds, 5 to 60 apart");
+    }
+    if (media.length || choices.length || messageLink) {
+      errors.push("a clip can't be combined with media, a poll or a message button");
+    }
+  } else if (choices.length) {
+    if (choices.length < 2 || choices.length > 4) errors.push("a poll needs 2 to 4 choices, one per line");
+    if (choices.some((c) => codePoints(c) > 25)) errors.push("poll choices can be up to 25 characters");
+    if (media.length) errors.push("a poll can't have images or video");
+  }
+  const tagged = xUsernames(options.tagUsers);
+  if (tagged.length > 10 || tagged.some((u) => !/^\w{1,15}$/.test(u))) {
+    errors.push("tag up to 10 people by @username");
+  }
+  if (tagged.length && !media.some((m) => m.kind === "image")) errors.push("tagging people needs an image");
+  const community = options.community?.trim();
+  if (community && !xCommunityId(community)) errors.push("community must be its URL or ID");
+  if (options.shareWithFollowers === "true") {
+    if (!community) errors.push("sharing with followers needs a community");
+    if (options.subscribersOnly === "true") {
+      errors.push("a subscribers-only post can't be shared with all followers");
+    }
+  }
+  if (messageLink && !isWebAddress(messageLink)) errors.push("message button link must be a web address");
+  return errors.map((e) => `X: ${e}`);
+}

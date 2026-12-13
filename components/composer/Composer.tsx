@@ -95,13 +95,13 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
     ...new Set(
       selectedAccounts.flatMap((a) => {
         const content = effective(a.socialAccountId);
-        return (NETWORKS[a.network].threads ? content : content.slice(0, 1)).flatMap((part) =>
+        return (NETWORKS[a.network].threads ? content : content.slice(0, 1)).flatMap((part, i) =>
           validatePart(
             a.network,
             { text: part.text, media: part.mediaIds.map((id) => media[id]).filter(Boolean) },
             options[a.socialAccountId] ?? {},
             a.meta,
-            { at },
+            { first: i === 0, at },
           ),
         );
       }),

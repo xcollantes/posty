@@ -1,3 +1,6 @@
+import { rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Account, OAuthConnect, PublishContext } from "@/lib/networks/types";
 
@@ -91,6 +94,112 @@ describe("x", () => {
     const body = JSON.parse(String(calls[0].init.body));
     expect(body).toEqual({ text: "part 2", reply: { in_reply_to_tweet_id: "555" } });
     expect(new Headers(calls[0].init.headers).get("Authorization")).toBe("Bearer tok");
+  });
+});
+
+describe("x options", () => {
+  const bodies = (calls: Call[]) =>
+    calls.filter((c) => c.url.endsWith("/2/tweets")).map((c) => JSON.parse(String(c.init.body)));
+  const tweet: [RegExp, () => Response] = [/\/2\/tweets$/, () => json({ data: { id: "999" } })];
+  const parent = { id: "555", url: "https://x.com/me/status/555" };
+  const replyTo = { root: parent, parent };
+
+  it("sends nothing extra for the form's defaults", async () => {
+    const { x } = await import("@/lib/networks/x");
+    const calls = stubFetch([tweet]);
+    const options = { replySettings: "everyone", pollDuration: "1440", subscribersOnly: "false", madeWithAi: "false" };
+    await x.publish(acct(), { text: "hi", media: [] }, ctx({ options }));
+    expect(bodies(calls)).toEqual([{ text: "hi" }]);
+  });
+
+  it("keeps a whole thread for subscribers, but opens polls and communities once", async () => {
+    const { x } = await import("@/lib/networks/x");
+    const calls = stubFetch([tweet]);
+    const options = {
+      replySettings: "mentionedUsers",
+      subscribersOnly: "true",
+      madeWithAi: "true",
+      paidPartnership: "true",
+      pollChoices: "Red\n Blue ",
+      pollDuration: "60",
+      community: "https://x.com/i/communities/77",
+      placeId: "df51dec6f4ee2b2c",
+      messageLink: "https://x.com/messages/compose?recipient_id=1",
+    };
+    await x.publish(acct(), { text: "one", media: [] }, ctx({ options }));
+    await x.publish(acct(), { text: "two", media: [] }, ctx({ options, replyTo }));
+    expect(bodies(calls)).toEqual([
+      {
+        text: "one",
+        for_super_followers_only: true,
+        paid_partnership: true,
+        made_with_ai: true,
+        reply_settings: "mentionedUsers",
+        poll: { options: ["Red", "Blue"], duration_minutes: 60 },
+        community_id: "77",
+        geo: { place_id: "df51dec6f4ee2b2c" },
+        direct_message_deep_link: "https://x.com/messages/compose?recipient_id=1",
+      },
+      {
+        text: "two",
+        for_super_followers_only: true,
+        paid_partnership: true,
+        reply: { in_reply_to_tweet_id: "555" },
+      },
+    ]);
+  });
+
+  it("shares a community post with followers", async () => {
+    const { x } = await import("@/lib/networks/x");
+    const calls = stubFetch([tweet]);
+    await x.publish(acct(), { text: "hi", media: [] }, ctx({ options: { community: "77", shareWithFollowers: "true" } }));
+    expect(bodies(calls)).toEqual([{ text: "hi", community_id: "77", share_with_followers: true }]);
+  });
+
+  it("shares a clip", async () => {
+    const { x } = await import("@/lib/networks/x");
+    const calls = stubFetch([tweet]);
+    const options = { clipUrl: "https://x.com/me/status/123?s=20", clipStart: "0", clipEnd: "30" };
+    await x.publish(acct(), { text: "hi", media: [] }, ctx({ options }));
+    expect(bodies(calls)).toEqual([{ text: "hi", clip: { post_id: "123", start_seconds: 0, end_seconds: 30 } }]);
+  });
+
+  it("tags people by username, and labels AI media on any part", async () => {
+    const { x } = await import("@/lib/networks/x");
+    const file = path.join(os.tmpdir(), `posty-x-${process.pid}.png`);
+    await writeFile(file, "png");
+    const media = [
+      { mediaId: "m", kind: "image" as const, mime: "image/png", path: file, url: "", sizeBytes: 3, width: 1, height: 1, durationSeconds: null, altText: "" },
+    ];
+    const calls = stubFetch([
+      [/\/2\/users\/by\?usernames=Ava%2Cben$/, () => json({ data: [{ id: "2", username: "Ben" }, { id: "1", username: "ava" }] })],
+      [/\/media\/upload$/, () => json({ data: { id: "77" } })],
+      tweet,
+    ]);
+    const options = { tagUsers: "@Ava, ben", madeWithAi: "true" };
+    await x.publish(acct(), { text: "one", media }, ctx({ options }));
+    await x.publish(acct(), { text: "two", media }, ctx({ options, replyTo }));
+    await rm(file);
+    expect(bodies(calls)).toEqual([
+      { text: "one", made_with_ai: true, media: { media_ids: ["77"], tagged_user_ids: ["1", "2"] } },
+      { text: "two", made_with_ai: true, media: { media_ids: ["77"] }, reply: { in_reply_to_tweet_id: "555" } },
+    ]);
+  });
+
+  it("fails before uploading when a tagged person or option is wrong", async () => {
+    const { x } = await import("@/lib/networks/x");
+    const image = { mediaId: "m", kind: "image" as const, mime: "image/png", path: "/nope", url: "", sizeBytes: 3, width: 1, height: 1, durationSeconds: null, altText: "" };
+    let calls = stubFetch([[/\/2\/users\/by\?/, () => json({ data: [{ id: "1", username: "ava" }], errors: [{}] })]]);
+    await expect(
+      x.publish(acct(), { text: "hi", media: [image] }, ctx({ options: { tagUsers: "ava ghost" } })),
+    ).rejects.toThrow("X: no account called @ghost");
+    expect(calls).toHaveLength(1);
+
+    calls = stubFetch([]);
+    await expect(
+      x.publish(acct(), { text: "hi", media: [] }, ctx({ options: { pollChoices: "only one" } })),
+    ).rejects.toThrow("X: a poll needs 2 to 4 choices");
+    expect(calls).toHaveLength(0);
   });
 });
 
