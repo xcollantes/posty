@@ -56,6 +56,29 @@ Posty asks for `tweet.read tweet.write users.read media.write
 offline.access`. `offline.access` lets the worker renew the token in the
 background.
 
+## Post options
+
+- **Who can reply**: everyone, accounts you follow, verified accounts,
+  subscribers, or only accounts you mention.
+- **Subscribers only**: applies to every part of a thread and to the first
+  comment. It needs Subscriptions turned on for your X account.
+- **Contains AI-generated media** and **Paid partnership** labels.
+- **Poll**: 2 to 4 choices, one per line, up to 25 characters, open from 5
+  minutes to 7 days.
+- **Community**: the community's URL or ID, and whether to share the post
+  with your followers too.
+- **More**: tag people in an image, a place ID, a message button, or a clip
+  (5 to 60 seconds) of a post's video.
+
+In a thread, polls, communities and everything under **More** apply to the
+first part only. A poll or a clip can't be combined with images or video.
+
+Tagging people costs about $0.01 per person, because Posty has to look up
+each username.
+
+Posty doesn't offer quote posts (X allows them only on Enterprise plans),
+fields for ads, or X's sensitive media warning.
+
 ## Limits
 
 - 280 characters (25,000 with an X Premium subscription), up to 4 images.

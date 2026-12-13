@@ -1,14 +1,15 @@
 "use client";
 
-import { CalendarClock, ChevronDown, Copy, ListPlus, Save, Send } from "lucide-react";
+import { CalendarClock, Copy, ListPlus, Save, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { duplicatePost, savePost, type SavePostInput } from "@/app/actions/posts";
 import { Card } from "@/components/ui";
 import type { PostPart } from "@/lib/db/schema";
-import { maxCharsFor, NETWORKS, validatePart, type OptionField } from "@/lib/networks/catalog";
+import { maxCharsFor, NETWORKS, validatePart } from "@/lib/networks/catalog";
 import { extractUrls } from "@/lib/text";
+import { AccountPanel, toLocalInput } from "./AccountPanel";
 import { PartsEditor, type Counter } from "./PartsEditor";
 import { Avatar, Preview } from "./Preview";
 import type {
@@ -34,14 +35,6 @@ type Props = {
 };
 
 type When = "queue" | "time" | "now";
-
-/** ISO → value for <input type="datetime-local"> in the browser's timezone. */
-function toLocalInput(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 const defaultOptions = (acct: ComposerAccount) =>
   Object.fromEntries(
@@ -95,16 +88,20 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
     });
   };
 
+  // When the post goes out, for options that depend on it (Fanvue's expiry).
+  const goesOut = when === "queue" ? nextSlot : when === "time" ? time : null;
+  const at = goesOut ? new Date(goesOut).getTime() : undefined;
   const errors = [
     ...new Set(
       selectedAccounts.flatMap((a) => {
         const content = effective(a.socialAccountId);
-        return (NETWORKS[a.network].threads ? content : content.slice(0, 1)).flatMap((part) =>
+        return (NETWORKS[a.network].threads ? content : content.slice(0, 1)).flatMap((part, i) =>
           validatePart(
             a.network,
             { text: part.text, media: part.mediaIds.map((id) => media[id]).filter(Boolean) },
             options[a.socialAccountId] ?? {},
             a.meta,
+            { first: i === 0, at },
           ),
         );
       }),
@@ -391,96 +388,6 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
           )}
         </Card>
       </aside>
-    </div>
-  );
-}
-
-function AccountPanel({
-  account,
-  custom,
-  onCustom,
-  values,
-  onOption,
-  children,
-}: {
-  account: ComposerAccount;
-  custom: boolean;
-  onCustom: (on: boolean) => void;
-  values: Record<string, string>;
-  onOption: (key: string, value: string) => void;
-  children: React.ReactNode;
-}) {
-  const info = NETWORKS[account.network];
-  const missing = info.options.some((f) => f.required && !values[f.key]?.trim());
-  // Open by default when something needs filling in; afterwards only the user toggles it.
-  const [open, setOpen] = useState(missing || custom);
-  return (
-    <details className="group" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-5 py-3 text-sm [&::-webkit-details-marker]:hidden">
-        <Avatar account={account} size={22} />
-        <span className="font-semibold">{info.label}</span>
-        <span className="text-muted">{account.name}</span>
-        {custom && <span className="chip bg-link/12 text-link">own text</span>}
-        {missing && <span className="chip bg-danger/12 text-danger">needs details</span>}
-        <ChevronDown className="ml-auto size-4 text-muted transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="space-y-4 px-5 pb-5 pt-1">
-        <label className="flex cursor-pointer items-center gap-2 text-sm">
-          <input type="checkbox" checked={custom} onChange={(e) => onCustom(e.target.checked)} />
-          Use different text and media for this account
-        </label>
-        {children}
-        {info.options.map((f) => (
-          <OptionInput key={f.key} field={f} account={account} value={values[f.key] ?? ""} onChange={(v) => onOption(f.key, v)} />
-        ))}
-      </div>
-    </details>
-  );
-}
-
-function OptionInput({
-  field,
-  account,
-  value,
-  onChange,
-}: {
-  field: OptionField;
-  account: ComposerAccount;
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  const id = `${account.socialAccountId}-${field.key}`;
-  const choices = field.choicesFromMeta
-    ? ((account.meta[field.choicesFromMeta] as { value: string; label: string }[] | undefined) ?? [])
-    : (field.choices ?? []);
-  return (
-    <div className="max-w-md text-sm">
-      <label htmlFor={id} className="mb-1.5 block font-semibold">
-        {field.label}
-        {field.required && <span className="font-normal text-muted"> (required)</span>}
-      </label>
-      {field.type === "select" ? (
-        <select id={id} className="input" value={value} onChange={(e) => onChange(e.target.value)}>
-          {!field.default && <option value="">Choose…</option>}
-          {choices.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      ) : field.type === "textarea" ? (
-        <textarea id={id} className="input" rows={2} value={value} onChange={(e) => onChange(e.target.value)} />
-      ) : field.type === "checkbox" ? (
-        <input id={id} type="checkbox" checked={value === "true"} onChange={(e) => onChange(String(e.target.checked))} />
-      ) : (
-        <input id={id} className="input" value={value} onChange={(e) => onChange(e.target.value)} />
-      )}
-      {field.help && <p className="hint mt-1">{field.help}</p>}
-      {field.choicesFromMeta && choices.length === 0 && (
-        <p className="mt-1 text-danger">
-          No {field.label.toLowerCase()}s found. Use Refresh on the Accounts page.
-        </p>
-      )}
     </div>
   );
 }

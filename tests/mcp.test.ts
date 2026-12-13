@@ -67,6 +67,8 @@ describe.runIf(reachable)("MCP tools", () => {
   let userId = "";
   let mastodon = "";
   let pinterest = "";
+  let fanvue = "";
+  let x = "";
   let imageId = "";
 
   const makeAccount = async (network: string, id: string, meta: object) => {
@@ -110,6 +112,8 @@ describe.runIf(reachable)("MCP tools", () => {
     await db.delete(schema.socialAccounts).where(like(schema.socialAccounts.providerAccountId, "mcp-test-%"));
     mastodon = await makeAccount("mastodon", "m", { appPasswordEnc: "secret-in-meta", maxChars: 1000 });
     pinterest = await makeAccount("pinterest", "p", { boards: [{ value: "b1", label: "Recipes" }] });
+    fanvue = await makeAccount("fanvue", "f", { collections: [{ value: "c1", label: "Promos" }] });
+    x = await makeAccount("x", "x", {});
   });
 
   beforeEach(async () => {
@@ -191,6 +195,35 @@ describe.runIf(reachable)("MCP tools", () => {
       expect(m.limits.threads).toBe(true);
       const p = accounts.find((a) => a.accountId === pinterest);
       expect(p.options.find((o: any) => o.key === "boardId").choices).toEqual([{ value: "b1", label: "Recipes" }]);
+      const f = accounts.find((a) => a.accountId === fanvue);
+      expect(f.options.find((o: any) => o.key === "collections")).toMatchObject({
+        type: "multi",
+        choices: [{ value: "c1", label: "Promos" }],
+      });
+      expect(f.options.find((o: any) => o.key === "expiresAt").type).toBe("datetime");
+    });
+
+    it("checks an expiry against when the post goes out", async () => {
+      const inHours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
+      const post = (expiresAt: string) => ({
+        parts: [{ text: "hi" }],
+        targets: [{ accountId: fanvue, options: { expiresAt } }],
+        mode: "schedule",
+        scheduledAt: inHours(48),
+      });
+      await refused("create_post", post(inHours(24)), /must expire after it goes out/);
+      expect((await ok("create_post", post(inHours(72)))).status).toBe("scheduled");
+    });
+
+    it("allows media in later parts of an X thread that starts with a poll", async () => {
+      const thread = (first: object, second: object) => ({
+        parts: [{ text: "vote", ...first }, { text: "more", ...second }],
+        targets: [{ accountId: x, options: { pollChoices: "a\nb" } }],
+        mode: "schedule",
+        scheduledAt: new Date(Date.now() + 86_400_000).toISOString(),
+      });
+      await refused("create_post", thread({ mediaIds: [imageId] }, {}), /a poll can't have images or video/);
+      expect((await ok("create_post", thread({}, { mediaIds: [imageId] }))).status).toBe("scheduled");
     });
 
     it("never returns the workspace's app credentials", async () => {

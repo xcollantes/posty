@@ -49,10 +49,20 @@ workspace that uses Fanvue.
   it empty for no extra charge.
 - **First file is the free teaser**: shows the post's first file before a fan
   pays and locks the rest. It needs a price and at least two files.
+- **Collections**: the collections to add the post to. After changing them on
+  Fanvue, click **Refresh** on the Accounts page.
+- **Expires**: when Fanvue takes the post down. It must be after the post goes
+  out.
+- **Pin to the top of the profile**: if pinning fails, the post stays up and
+  Posty shows a note.
 - **First comment**: posted right after publishing, up to 600 characters.
+- **Poll**: a question with 2 to 4 answers, open from 1 hour to 7 days or
+  until you close it. Write one answer per line, up to 30 characters. Start a
+  line with an emoji to use it as the icon. For an image poll, the post's 2
+  to 4 images are the answers. A post with a poll can't have a price.
 
-If the price or teaser isn't valid, the post fails. It never goes out
-unlocked instead.
+If an option isn't valid, the post fails. It never goes out unlocked
+instead.
 
 ## Limits
 
@@ -66,7 +76,7 @@ unlocked instead.
   a post's own address.
 - To add a second account, switch accounts on Fanvue in this browser first.
 
-API details were checked against Fanvue's docs on 2026-12-11, but no real
+API details were checked against Fanvue's docs on 2026-12-12, but no real
 post has been made yet. Those docs don't say how many files a post can have
 or which image types it takes, so publish a test post before relying on this.
 

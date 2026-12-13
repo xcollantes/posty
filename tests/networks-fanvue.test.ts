@@ -221,6 +221,99 @@ describe("fanvue publish", () => {
     });
   });
 
+  it("sends collections, expiry and a text poll with a header", async () => {
+    const calls = stubFetch([...uploads(), ready, created]);
+
+    await fanvue.publish(
+      acct,
+      { text: "vote!", media: [image, image] },
+      ctx({
+        collections: "c-1,c-2",
+        expiresAt: "2099-01-01T10:00:00.000Z",
+        pollQuestion: " Which set? ",
+        pollType: "text",
+        pollAnswers: "🔥 Red\nBlue",
+        pollDuration: "3d",
+        pollHeader: "true",
+      }),
+    );
+
+    expect(bodyOf(calls.at(-1)!)).toEqual({
+      text: "vote!",
+      audience: "subscribers",
+      collectionUuids: ["c-1", "c-2"],
+      expiresAt: "2099-01-01T10:00:00.000Z",
+      mediaUuids: ["media-2"],
+      poll: {
+        question: "Which set?",
+        type: "text",
+        duration: "3d",
+        heroMediaUuid: "media-1",
+        answers: [{ text: "Red", emoji: "🔥" }, { text: "Blue" }],
+      },
+    });
+  });
+
+  it("uses the images as the answers of an image poll", async () => {
+    const calls = stubFetch([...uploads(), ready, created]);
+
+    await fanvue.publish(
+      acct,
+      { text: "", media: [image, image] },
+      ctx({ pollQuestion: "Which?", pollType: "image", pollDuration: "open" }),
+    );
+
+    expect(bodyOf(calls.at(-1)!)).toEqual({
+      audience: "subscribers",
+      poll: {
+        question: "Which?",
+        type: "image",
+        duration: null,
+        answers: [{ mediaUuid: "media-1" }, { mediaUuid: "media-2" }],
+      },
+    });
+  });
+
+  it("sends no poll when only the form's defaults are set", async () => {
+    const calls = stubFetch([created]);
+    await fanvue.publish(
+      acct,
+      { text: "hi", media: [] },
+      ctx({ pollType: "text", pollDuration: "24h", collections: "", expiresAt: "" }),
+    );
+    expect(bodyOf(calls[0])).toEqual({ text: "hi", audience: "subscribers" });
+  });
+
+  it("pins the post, and only notes it when pinning fails", async () => {
+    const part = { text: "hi", media: [] };
+    let calls = stubFetch([created, [/\/pin$/, () => json({ uuid: "post-1" })]]);
+    const ok = await fanvue.publish(acct, part, ctx({ pin: "true" }));
+    expect(calls.map((c) => c.url)).toEqual([
+      `${API}/posts`,
+      `${API}/posts/post-1/pin`,
+    ]);
+    expect(ok.note).toBeUndefined();
+
+    // Throwing here would retry, and post it a second time.
+    calls = stubFetch([created, [/\/pin$/, () => json({}, 429)]]);
+    const res = await fanvue.publish(acct, part, ctx({ pin: "true" }));
+    expect(res.id).toBe("post-1");
+    expect(res.note).toContain("Published, but pinning it failed");
+  });
+
+  it("refuses a post whose expiry has already passed", async () => {
+    const calls = stubFetch([]);
+    const err = await failure(
+      fanvue.publish(
+        acct,
+        { text: "hi", media: [] },
+        ctx({ expiresAt: "2020-01-01T00:00:00Z" }),
+      ),
+    );
+    expect(err.message).toContain("must expire after it goes out");
+    expect(calls).toHaveLength(0);
+  });
+
   it("refuses a bad price or teaser before calling the API", async () => {
     const calls = stubFetch([]);
     const part = { text: "hi", media: [image] };
@@ -357,6 +450,23 @@ describe("fanvue connect", () => {
     ]);
     const err = await failure(fanvue.refresh!(acct));
     expect(err.reconnect).toBe(true);
+  });
+});
+
+describe("fanvue collections", () => {
+  it("lists every page", async () => {
+    const page = (uuid: string, label: string, nextCursor: string | null) =>
+      json({ data: [{ uuid, label, createdAt: null }], nextCursor });
+    stubFetch([
+      [/\/collections\?.*cursor=more/, () => page("c-2", "Promos", null)],
+      [/\/collections\?/, () => page("c-1", "Backstage", "more")],
+    ]);
+    expect(await fanvue.refreshMeta!(acct)).toEqual({
+      collections: [
+        { value: "c-1", label: "Backstage" },
+        { value: "c-2", label: "Promos" },
+      ],
+    });
   });
 });
 

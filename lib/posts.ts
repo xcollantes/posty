@@ -29,7 +29,8 @@ const cleanParts = (parts: PostPart[]): PostPart[] =>
     .map((p) => ({ text: String(p.text ?? ""), mediaIds: (p.mediaIds ?? []).map(String).slice(0, 35) }))
     .filter((p, i) => i === 0 || p.text.trim() || p.mediaIds.length);
 
-export async function validateTargets(targets: TargetInput[], parts: PostPart[]): Promise<string[]> {
+/** Problems with a post's targets. `at` is when it goes out (default: now). */
+export async function validateTargets(targets: TargetInput[], parts: PostPart[], at?: Date | null): Promise<string[]> {
   const ids = targets.map((t) => t.socialAccountId);
   const accounts = ids.length
     ? await db.select().from(schema.socialAccounts).where(inArray(schema.socialAccounts.socialAccountId, ids))
@@ -45,9 +46,10 @@ export async function validateTargets(targets: TargetInput[], parts: PostPart[])
     const network = acct.network as NetworkId;
     const content = t.override ? cleanParts(t.override.parts) : parts;
     const used = NETWORKS[network].threads ? content : content.slice(0, 1);
-    for (const part of used) {
+    for (const [i, part] of used.entries()) {
       const media = await loadMedia(part.mediaIds);
-      errors.push(...validatePart(network, { text: part.text, media }, t.options ?? {}, acct.meta));
+      const when = { first: i === 0, at: at?.getTime() };
+      errors.push(...validatePart(network, { text: part.text, media }, t.options ?? {}, acct.meta, when));
     }
   }
   return [...new Set(errors)];
@@ -149,7 +151,13 @@ export async function savePostAs(user: CurrentUser, input: SavePostInput): Promi
     if (problem) return { ok: false, error: problem };
     if (input.mode !== "draft") {
       if (!targets.length) return { ok: false, error: "Choose at least one account" };
-      const errors = await validateTargets(targets, parts);
+      const at =
+        input.mode === "queue"
+          ? await nextQueueSlot(input.workspaceId, user.timezone, input.postId)
+          : input.mode === "schedule" && input.scheduledAt
+            ? new Date(input.scheduledAt)
+            : null;
+      const errors = await validateTargets(targets, parts, at);
       if (errors.length) return { ok: false, error: errors.join("\n") };
     }
 

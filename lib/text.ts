@@ -40,6 +40,12 @@ export function applyStyle(text: string, style: TextStyle): string {
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const encoder = new TextEncoder();
 
+/** The first character as a reader sees it (a whole emoji), and the rest. */
+export function splitGrapheme(text: string): [string, string] {
+  const first = segmenter.segment(text)[Symbol.iterator]().next().value?.segment ?? "";
+  return [first, text.slice(first.length)];
+}
+
 export const graphemes = (text: string) => [...segmenter.segment(text)].length;
 export const codePoints = (text: string) => [...text].length;
 export const utf8Bytes = (text: string) => encoder.encode(text).length;

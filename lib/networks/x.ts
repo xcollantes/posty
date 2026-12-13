@@ -5,6 +5,7 @@ import { pkceChallenge } from "@/lib/crypto";
 import type { MediaItem } from "@/lib/media";
 import { appCreds } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
+import { linesOf, xCommunityId, xErrors, xPostId, xUsernames } from "./options";
 import { basicAuth, fetchJson, NetworkError, pollUntil, secondsFromNow, sleep, url } from "./http";
 import type { Account, Network, TokenSet } from "./types";
 
@@ -103,6 +104,43 @@ async function uploadMedia(bearer: string, item: MediaItem): Promise<string> {
   return id;
 }
 
+/** User ids for @usernames, in the order given. */
+async function userIds(bearer: string, usernames: string[]): Promise<string[]> {
+  if (!usernames.length) return [];
+  const { data = [] } = await fetchJson<{ data?: { id: string; username: string }[] }>(
+    url(`${API}/users/by`, { usernames: usernames.join(",") }),
+    { bearer },
+  );
+  const ids = new Map(data.map((u) => [u.username.toLowerCase(), u.id]));
+  return usernames.map((name) => {
+    const id = ids.get(name.toLowerCase());
+    if (!id) throw new NetworkError(`X: no account called @${name}`);
+    return id;
+  });
+}
+
+/** Fields for every part of a thread, so no part reaches more people. */
+const threadFields = (o: Record<string, string>) => ({
+  ...(o.subscribersOnly === "true" ? { for_super_followers_only: true } : {}),
+  ...(o.paidPartnership === "true" ? { paid_partnership: true } : {}),
+});
+
+/** Fields for the post that starts a thread. */
+function firstPartFields(o: Record<string, string>) {
+  const choices = linesOf(o.pollChoices);
+  const community = xCommunityId(o.community);
+  const clip = xPostId(o.clipUrl);
+  return {
+    ...(o.replySettings && o.replySettings !== "everyone" ? { reply_settings: o.replySettings } : {}),
+    ...(choices.length ? { poll: { options: choices, duration_minutes: Number(o.pollDuration || 1440) } } : {}),
+    ...(community ? { community_id: community } : {}),
+    ...(o.shareWithFollowers === "true" ? { share_with_followers: true } : {}),
+    ...(o.placeId?.trim() ? { geo: { place_id: o.placeId.trim() } } : {}),
+    ...(o.messageLink?.trim() ? { direct_message_deep_link: o.messageLink.trim() } : {}),
+    ...(clip ? { clip: { post_id: clip, start_seconds: Number(o.clipStart), end_seconds: Number(o.clipEnd) } } : {}),
+  };
+}
+
 const permalink = (acct: Account, id: string) =>
   `https://x.com/${acct.username || String(acct.meta.username ?? "i")}/status/${id}`;
 
@@ -156,6 +194,12 @@ export const x: Network = {
   },
 
   async publish(acct, part, ctx) {
+    const o = ctx.options;
+    const first = !ctx.replyTo;
+    const [problem] = first ? xErrors(o, part.media) : [];
+    if (problem) throw new NetworkError(problem);
+    // Reason: before the uploads, so a mistyped name costs nothing.
+    const tagged = first ? await userIds(acct.accessToken, xUsernames(o.tagUsers)) : [];
     const mediaIds: string[] = [];
     for (const item of part.media) mediaIds.push(await uploadMedia(acct.accessToken, item));
     const res = await fetchJson<{ data: { id: string } }>(`${API}/tweets`, {
@@ -163,7 +207,12 @@ export const x: Network = {
       bearer: acct.accessToken,
       json: {
         text: part.text,
-        ...(mediaIds.length ? { media: { media_ids: mediaIds } } : {}),
+        ...threadFields(o),
+        ...(o.madeWithAi === "true" && (first || mediaIds.length) ? { made_with_ai: true } : {}),
+        ...(first ? firstPartFields(o) : {}),
+        ...(mediaIds.length
+          ? { media: { media_ids: mediaIds, ...(tagged.length ? { tagged_user_ids: tagged } : {}) } }
+          : {}),
         ...(ctx.replyTo ? { reply: { in_reply_to_tweet_id: ctx.replyTo.parent.id } } : {}),
       },
       final: true,

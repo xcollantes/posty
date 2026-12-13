@@ -2,7 +2,14 @@ import { openAsBlob } from "node:fs";
 import path from "node:path";
 import { pkceChallenge } from "@/lib/crypto";
 import { appCreds } from "@/lib/vault";
-import { deviantArtTags, NETWORKS } from "./catalog";
+import { NETWORKS, optionErrors } from "./catalog";
+import {
+  deviantArtErrors,
+  deviantArtGroups,
+  deviantArtTags,
+  listOf,
+  metaLabels,
+} from "./options";
 import {
   fetchJson,
   type FetchOptions,
@@ -15,11 +22,25 @@ import type { Network, TokenSet } from "./types";
 const OAUTH = "https://www.deviantart.com/oauth2";
 const API = "https://www.deviantart.com/api/v1/oauth2";
 const SCOPES = "basic user browse stash publish";
+/** Starts the id of a draft left in Sta.sh, which isn't a deviation yet. */
+const DRAFT = "stash:";
 
 type Token = {
   access_token: string;
   refresh_token?: string;
   expires_in?: number;
+};
+type Folder = {
+  folderid: string;
+  parent?: string | null;
+  name: string;
+  premium_folder_data?: unknown;
+  subfolders?: Folder[];
+};
+type Tier = {
+  deviationid: string;
+  title?: string;
+  tier?: { state?: string; dollar_price?: string };
 };
 type Stats = { views?: number; favourites?: number; comments?: number };
 
@@ -51,6 +72,171 @@ async function token(
     refreshToken: t.refresh_token,
     expiresAt: secondsFromNow(t.expires_in),
   };
+}
+
+/** Every gallery folder of an account, or of `username`, with subfolders. */
+async function loadFolders(
+  bearer: string,
+  username?: string,
+): Promise<Folder[]> {
+  const byId = new Map<string, Folder>();
+  const add = (folder: Folder) => {
+    byId.set(folder.folderid, folder);
+    folder.subfolders?.forEach(add);
+  };
+  let offset: number | null | undefined = 0;
+  while (typeof offset === "number") {
+    const page: {
+      results: Folder[];
+      has_more?: boolean;
+      next_offset?: number | null;
+    } = await call(
+      url(`${API}/gallery/folders`, { username, limit: 50, offset }),
+      { bearer },
+    );
+    page.results.forEach(add);
+    offset = page.has_more ? page.next_offset : null;
+  }
+  return [...byId.values()];
+}
+
+/** Folders anyone can see, as composer choices. */
+async function folderChoices(bearer: string) {
+  const folders = await loadFolders(bearer);
+  const byId = new Map(folders.map((f) => [f.folderid, f]));
+  const parentOf = (f: Folder) => (f.parent ? byId.get(f.parent) : undefined);
+  const isPremium = (f: Folder | undefined): boolean =>
+    Boolean(f && (f.premium_folder_data || isPremium(parentOf(f))));
+  // Reason: the docs don't say that publishing into a premium folder keeps
+  // the art locked, so those folders aren't offered.
+  return folders
+    .filter((f) => !isPremium(f))
+    .map((f) => {
+      const parent = parentOf(f);
+      return {
+        value: f.folderid,
+        label: parent ? `${parent.name} / ${f.name}` : f.name,
+      };
+    });
+}
+
+async function tierChoices(bearer: string, username: string) {
+  const { results } = await call<{ results: Tier[] }>(
+    `${API}/user/tiers/${encodeURIComponent(username)}`,
+    { bearer },
+  );
+  return results
+    .filter(({ tier }) => !tier?.state || tier.state === "active")
+    .map(({ deviationid, title = "Tier", tier }) => {
+      const price = tier?.dollar_price?.replace(/^\$/, "");
+      return {
+        value: deviationid,
+        label: price ? `${title} ($${price})` : title,
+      };
+    });
+}
+
+/** [group id, folder id] for each "Group / Folder" line. */
+async function resolveGroups(
+  bearer: string,
+  raw?: string,
+): Promise<[string, string][]> {
+  const wanted = deviantArtGroups(raw);
+  if (!wanted.length) return [];
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const { results } = await call<{
+    results: { userid: string; username: string }[];
+  }>(`${API}/user/whois`, {
+    method: "POST",
+    bearer,
+    body: new URLSearchParams(
+      [...new Set(wanted.map(([name]) => name))].map((name) => [
+        "usernames[]",
+        name,
+      ]),
+    ),
+  });
+  const ids: [string, string][] = [];
+  for (const [name, folderName] of wanted) {
+    const group = results.find((u) => same(u.username, name));
+    if (!group) throw new NetworkError(`DeviantArt: no group called "${name}"`);
+    const folder = (await loadFolders(bearer, name)).find((f) =>
+      same(f.name, folderName),
+    );
+    if (!folder) {
+      throw new NetworkError(
+        `DeviantArt: ${name} has no folder called "${folderName}"`,
+      );
+    }
+    ids.push([group.userid, folder.folderid]);
+  }
+  return ids;
+}
+
+// Reason: the docs don't name these numbers. They match the "Deviation
+// details" labels on DeviantArt's submit page.
+const SUBJECT_TYPES = { character: "4", object: "3", model: "1", artist: "5" };
+
+/** [commercial use, changes allowed] of each Creative Commons license. */
+const LICENSES: Record<string, [commercial: string, modify: string]> = {
+  by: ["true", "yes"],
+  "by-sa": ["true", "share"],
+  "by-nd": ["true", "no"],
+  "by-nc": ["false", "yes"],
+  "by-nc-sa": ["false", "share"],
+  "by-nc-nd": ["false", "no"],
+};
+
+/** The publish call's fields. Anything not set is left to DeviantArt. */
+function publishForm(
+  itemid: number,
+  o: Record<string, string>,
+  groups: [string, string][],
+): URLSearchParams {
+  const form = new URLSearchParams();
+  const add = (key: string, value?: string) => {
+    if (value?.trim()) form.append(key, value.trim());
+  };
+  const mature = o.mature || "none";
+  add("itemid", String(itemid));
+  add("is_mature", String(mature !== "none"));
+  if (mature !== "none") add("mature_level", mature);
+  for (const reason of listOf(o.matureReasons)) {
+    add("mature_classification[]", reason);
+  }
+  if (o.aiGenerated === "true") add("is_ai_generated", "true");
+  if (o.noAi === "true") add("noai", "true");
+  for (const [key, type] of Object.entries(SUBJECT_TYPES)) {
+    for (const name of listOf(o[key])) {
+      add("subject_tags[]", name);
+      add("subject_tag_types[]", type);
+    }
+  }
+  add("location_tag", o.location);
+  for (const id of listOf(o.galleries)) add("galleryids[]", id);
+  add("feature", o.feature);
+  for (const [group, folder] of groups) {
+    add("groups[]", group);
+    add("group_folders[]", folder);
+  }
+  const watermark = o.watermark === "true";
+  // Reason: a watermark is refused unless the size is sent too.
+  if (watermark || (o.size && o.size !== "0")) {
+    add("display_resolution", o.size || "0");
+  }
+  if (watermark) add("add_watermark", "true");
+  add("allow_comments", o.allowComments);
+  if (o.allowDownload === "true") add("allow_free_download", "true");
+  const license = LICENSES[o.license];
+  if (license) {
+    add("license_options[creative_commons]", "true");
+    add("license_options[commercial]", license[0]);
+    add("license_options[modify]", license[1]);
+  }
+  // The account owner chose this; docs/deviantart.md explains it.
+  add("agree_submission", "1");
+  add("agree_tos", "1");
+  return form;
 }
 
 export const deviantart: Network = {
@@ -91,6 +277,13 @@ export const deviantart: Network = {
           username: me.username,
           avatarUrl: me.usericon,
           ...t,
+          // Reason: these only fill pickers, so they can't block connecting.
+          meta: {
+            galleries: await folderChoices(t.accessToken).catch(() => []),
+            tiers: await tierChoices(t.accessToken, me.username).catch(
+              () => [],
+            ),
+          },
         },
       ];
     },
@@ -103,18 +296,44 @@ export const deviantart: Network = {
     });
   },
 
+  async refreshMeta(acct) {
+    return {
+      galleries: await folderChoices(acct.accessToken),
+      // Reason: an account that sells no tiers may get an error here.
+      tiers: await tierChoices(
+        acct.accessToken,
+        acct.username ?? acct.name,
+      ).catch(() => []),
+    };
+  },
+
   async publish(acct, part, ctx) {
+    const o = ctx.options;
     const image = part.media.find((m) => m.kind === "image");
-    const title = ctx.options.title?.trim();
+    const title = o.title?.trim();
     if (!image) throw new NetworkError("DeviantArt needs an image");
     if (!title) throw new NetworkError("DeviantArt needs a title");
+    // Reason: a mistyped audience must fail here, not go out to everyone.
+    const [problem] = [
+      ...optionErrors("deviantart", o),
+      ...deviantArtErrors(o, acct.meta),
+    ];
+    if (problem) throw new NetworkError(problem);
+    const subscribersOnly = o.audience === "subscribers";
+    // Reason: before the upload, so a typo leaves nothing behind in Sta.sh.
+    const groups = subscribersOnly
+      ? []
+      : await resolveGroups(acct.accessToken, o.groups);
 
     const upload = new FormData();
     upload.append("title", title);
     upload.append("artist_comments", part.text);
-    for (const tag of deviantArtTags(ctx.options.tags)) {
-      upload.append("tags[]", tag);
+    for (const tag of deviantArtTags(o.tags)) upload.append("tags[]", tag);
+    if (o.originalUrl?.trim()) {
+      upload.append("original_url", o.originalUrl.trim());
     }
+    if (o.aiGenerated === "true") upload.append("is_ai_generated", "true");
+    if (o.noAi === "true") upload.append("noai", "true");
     upload.append(
       "file",
       await openAsBlob(image.path, { type: image.mime }),
@@ -127,9 +346,21 @@ export const deviantart: Network = {
       timeoutMs: 5 * 60_000,
     });
 
-    // An unknown level is sent as-is so DeviantArt rejects it, rather than
-    // the post going out marked as not mature.
-    const mature = ctx.options.mature || "none";
+    if (subscribersOnly) {
+      // Reason: the API has no way to post to a tier, and publishing would
+      // make the art public. The owner finishes it on DeviantArt.
+      const labels = metaLabels(acct.meta, "tiers");
+      const tiers = listOf(o.tiers).map((id) => labels.get(id) ?? id);
+      return {
+        id: `${DRAFT}${itemid}`,
+        url: "https://www.deviantart.com/studio",
+        note:
+          "Not public yet: saved as a Sta.sh draft. Open it on DeviantArt, " +
+          `choose "Your subscribers", pick ${tiers.join(", ")}, set the ` +
+          "mature, gallery and display options, then submit.",
+      };
+    }
+
     // Reason: a 429 here retries the whole publish. That can leave an unused
     // Sta.sh item, but never a second deviation.
     const deviation = await call<{ deviationid: string; url: string }>(
@@ -138,22 +369,14 @@ export const deviantart: Network = {
         method: "POST",
         bearer: acct.accessToken,
         final: true,
-        form: {
-          itemid: String(itemid),
-          is_mature: String(mature !== "none"),
-          mature_level: mature === "none" ? undefined : mature,
-          is_ai_generated:
-            ctx.options.aiGenerated === "true" ? "true" : undefined,
-          // The account owner chose this; docs/deviantart.md explains it.
-          agree_submission: "1",
-          agree_tos: "1",
-        },
+        body: publishForm(itemid, o, groups),
       },
     );
     return { id: deviation.deviationid, url: deviation.url };
   },
 
   async metrics(acct, id) {
+    if (id.startsWith(DRAFT)) return {};
     const res = await call<{ metadata: { stats?: Stats }[] }>(
       url(`${API}/deviation/metadata`, {
         "deviationids[]": id,
