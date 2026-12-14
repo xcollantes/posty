@@ -3,7 +3,7 @@
  * Skipped when DATABASE_URL isn't reachable.
  */
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 process.env.DATABASE_URL ??= "postgres://posty:posty@localhost:5432/posty";
 
@@ -12,6 +12,9 @@ const calls: { text: string; replyTo?: string }[] = [];
 const sentOptions: Record<string, string>[] = [];
 let script: ((text: string) => void) | null = null;
 let note: string | undefined;
+// What the server actions need from Next and the signed-in user.
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/auth", () => ({ requireUser: async () => ({ userId: "test", timezone: "UTC" }) }));
 vi.mock("@/lib/networks", async () => {
   const { NETWORKS } = await import("@/lib/networks/catalog");
   const fake = {
@@ -25,13 +28,22 @@ vi.mock("@/lib/networks", async () => {
       return { id: `id-${calls.length}`, url: `https://example.social/${calls.length}`, note };
     },
   };
-  return { networks: { mastodon: fake }, getNetwork: () => fake };
+  const byHand = {
+    ...fake,
+    id: "patreon",
+    info: NETWORKS.patreon,
+    publish: async () => {
+      throw new Error("publish must not run for a network finished by hand");
+    },
+  };
+  return { networks: { mastodon: fake }, getNetwork: (id: string) => (id === "patreon" ? byHand : fake) };
 });
 
 const { db, schema } = await import("@/lib/db");
 const { encryptFor, tokenAad } = await import("@/lib/vault");
 const { NetworkError } = await import("@/lib/networks/http");
 const { claimDue, failMissed, failStuck, publishTarget } = await import("@/lib/publisher");
+const { markPosted, reschedulePost, retryPost } = await import("@/app/actions/posts");
 
 const reachable = await db.execute(sql`select 1`).then(() => true, () => false);
 
@@ -45,6 +57,25 @@ async function makeAccount(providerAccountId: string, name: string) {
     .values({ workspaceId, network: "mastodon", providerAccountId, name, accessTokenEnc })
     .returning();
   return a.socialAccountId;
+}
+
+/** A Patreon account whose token can't be decrypted, added to a post. */
+async function addByHand(postId: string) {
+  const [a] = await db
+    .insert(schema.socialAccounts)
+    .values({
+      workspaceId,
+      network: "patreon",
+      providerAccountId: `extra-${crypto.randomUUID()}`,
+      name: "My page",
+      accessTokenEnc: "v1.unreadable",
+    })
+    .returning();
+  const [t] = await db
+    .insert(schema.postTargets)
+    .values({ postId, socialAccountId: a.socialAccountId, options: { title: "Hello" } })
+    .returning();
+  return t.postTargetId;
 }
 
 async function makePost(texts: string[], accounts = 1) {
@@ -199,5 +230,91 @@ describe.skipIf(!reachable)("publisher", () => {
     expect((await target(fresh.targetIds[0])).status).toBe("pending");
     expect((await target(resaved.targetIds[0])).status).toBe("pending");
     expect((await claimDue(10)).sort()).toEqual([...fresh.targetIds, ...resaved.targetIds].sort());
+  });
+
+  describe("a network finished by hand", () => {
+    const hook = vi.fn(async (..._args: [string, RequestInit]) => new Response("ok"));
+    beforeEach(() => {
+      hook.mockClear();
+      vi.stubGlobal("fetch", hook);
+      vi.stubEnv("NOTIFY_WEBHOOK_URL", "https://hooks.example.com/x");
+      vi.stubEnv("APP_URL", "https://posty.example.com");
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+
+    /** A due post on the fake network and on Patreon, both published. */
+    async function duePost() {
+      const { postId, targetIds } = await makePost(["hi"]);
+      const byHandId = await addByHand(postId);
+      await claimDue(10);
+      await publishTarget(targetIds[0]);
+      await publishTarget(byHandId);
+      return { postId, sentId: targetIds[0], byHandId };
+    }
+
+    it("waits for you when due, with a reminder, and isn't called published", async () => {
+      const { postId, sentId, byHandId } = await duePost();
+      expect(await target(byHandId)).toMatchObject({ status: "todo", error: null, lockedAt: null, publishedAt: null });
+      expect((await target(sentId)).status).toBe("published");
+      expect((await post(postId)).status).toBe("scheduled");
+      expect(hook).toHaveBeenCalledTimes(1);
+      const { text } = JSON.parse(String(hook.mock.calls[0][1].body));
+      expect(text).toBe(
+        `Posty: time to post "Hello" to Patreon (My page). Finish it at https://posty.example.com/compose/${postId}`,
+      );
+      // It's neither due again nor treated as stuck or missed.
+      expect(await claimDue(10)).toEqual([]);
+      await failStuck();
+      await failMissed();
+      expect((await target(byHandId)).status).toBe("todo");
+    });
+
+    it("is published once you mark it as posted", async () => {
+      const { postId, byHandId } = await duePost();
+      await markPosted(byHandId);
+      const t = await target(byHandId);
+      expect(t.status).toBe("published");
+      expect(t.publishedAt).toBeInstanceOf(Date);
+      expect((await post(postId)).status).toBe("published");
+    });
+
+    it("can't mark a post that isn't waiting for you", async () => {
+      const { postId, targetIds } = await makePost(["later"]);
+      await markPosted(targetIds[0]);
+      expect((await target(targetIds[0])).status).toBe("pending");
+      expect((await post(postId)).status).toBe("scheduled");
+    });
+
+    it("lets another network's failure be retried first", async () => {
+      const { postId, targetIds } = await makePost(["hi"]);
+      const byHandId = await addByHand(postId);
+      await claimDue(10);
+      script = () => {
+        throw new NetworkError("400", 400);
+      };
+      await publishTarget(byHandId);
+      await publishTarget(targetIds[0]);
+      expect((await post(postId)).status).toBe("failed");
+
+      script = null;
+      await retryPost(postId);
+      // The waiting target isn't queued (or announced) a second time.
+      expect(await claimDue(10)).toEqual(targetIds);
+      await publishTarget(targetIds[0]);
+      expect((await target(byHandId)).status).toBe("todo");
+      expect((await post(postId)).status).toBe("scheduled");
+    });
+
+    it("reminds you again when the post is moved to a new time", async () => {
+      const { postId, sentId, byHandId } = await duePost();
+      const later = new Date(Date.now() + 3_600_000);
+      expect(await reschedulePost(postId, later.toISOString())).toEqual({ ok: true });
+      expect((await target(byHandId)).status).toBe("pending");
+      expect((await target(sentId)).status).toBe("published");
+      expect(await claimDue(10)).toEqual([]);
+    });
   });
 });

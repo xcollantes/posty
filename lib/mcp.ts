@@ -269,6 +269,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
     {
       description:
         "List posts, with each account's status, live URL and error. Filter by status, accounts, tags and dates. " +
+        "An account status of todo means the post is due and the user has to finish it on that network by hand. " +
         "Set includeMetrics only when asked about performance. For totals, use get_post_metrics.",
       inputSchema: z.object({
         ...workspace,
@@ -435,7 +436,8 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
     {
       description:
         "Send a draft or scheduled post to its accounts now. This goes live on the networks and can't be undone from " +
-        "here. Only use it when the user asked to post now. The worker picks it up within seconds: check with get_post.",
+        "here. Only use it when the user asked to post now. The worker picks it up within seconds: check with get_post. " +
+        "Accounts on networks with no posting API (Patreon) only get a reminder for the user to finish it there.",
       inputSchema: z.object({ postId: z.uuid() }),
       annotations: { ...DESTRUCTIVE, openWorldHint: true },
     },

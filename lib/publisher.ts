@@ -1,6 +1,7 @@
 import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { markReconnect, toAccount, withFreshToken } from "@/lib/accounts";
 import { db, schema } from "@/lib/db";
+import { appUrl } from "@/lib/env";
 import { loadMedia } from "@/lib/media";
 import { getNetwork } from "@/lib/networks";
 import { NetworkError } from "@/lib/networks/http";
@@ -38,6 +39,9 @@ export async function rollupPost(postId: string) {
     .from(schema.postTargets)
     .where(eq(schema.postTargets.postId, postId));
   if (!targets.length || targets.some((t) => t.status === "pending" || t.status === "publishing")) return;
+  // Reason: it hasn't gone out until you've finished it by hand. A failure
+  // elsewhere still shows, so it can be retried without waiting for that.
+  if (targets.some((t) => t.status === "todo") && !targets.some((t) => t.status === "failed")) return;
   const ok = targets.filter((t) => t.status === "published").length;
   const status = ok === targets.length ? "published" : ok === 0 ? "failed" : "partial";
   await db.update(schema.posts).set({ status, updatedAt: new Date() }).where(eq(schema.posts.postId, postId));
@@ -53,6 +57,16 @@ async function notify(text: string) {
     body: JSON.stringify({ text, content: text }),
     signal: AbortSignal.timeout(10_000),
   }).catch((e) => log(`notify failed: ${e}`));
+}
+
+/** You've finished a waiting post on the network yourself. */
+export async function markTargetPosted(postTargetId: string) {
+  const [row] = await db
+    .update(schema.postTargets)
+    .set({ status: "published", publishedAt: new Date() })
+    .where(and(eq(schema.postTargets.postTargetId, postTargetId), eq(schema.postTargets.status, "todo")))
+    .returning({ postId: schema.postTargets.postId });
+  if (row) await rollupPost(row.postId);
 }
 
 /** Publish one claimed target. Never throws. */
@@ -78,6 +92,21 @@ export async function publishTarget(postTargetId: string): Promise<void> {
   const notes: string[] = [];
   try {
     if (!account.isActive) throw new NetworkError("Account is disabled");
+    // Reason: before the token is read, so a lapsed login can't stop a reminder.
+    if (network.info.byHand) {
+      await db
+        .update(schema.postTargets)
+        .set({ status: "todo", error: null, lockedAt: null })
+        .where(eq(schema.postTargets.postTargetId, postTargetId));
+      await rollupPost(target.postId);
+      log(`${label}: waiting to be finished by hand`);
+      const title = options.title ? `"${options.title}"` : "a post";
+      await notify(
+        `Posty: time to post ${title} to ${network.info.label} (${account.name}). ` +
+          `Finish it at ${appUrl()}/compose/${target.postId}`,
+      );
+      return;
+    }
     const acct = await withFreshToken(account.socialAccountId);
     for (const [i, part] of parts.entries()) {
       const media = await loadMedia(part.mediaIds);
