@@ -31,7 +31,8 @@ export type ComposerTarget = {
 
 export type ComposerInitial = {
   postId?: string;
-  status: string;
+  /** Already live somewhere, so it can only be duplicated. */
+  readOnly?: boolean;
   parts: PostPart[];
   targets: ComposerTarget[];
   tagIds: string[];
