@@ -7,6 +7,7 @@ import { fanvue } from "./fanvue";
 import { instagram } from "./instagram";
 import { linkedin } from "./linkedin";
 import { mastodon } from "./mastodon";
+import { patreon } from "./patreon";
 import { pinterest } from "./pinterest";
 import { threads } from "./threads";
 import { tiktok } from "./tiktok";
@@ -25,6 +26,7 @@ export const networks: Record<NetworkId, Network> = {
   tiktok,
   deviantart,
   fanvue,
+  patreon,
   bluesky,
   mastodon,
   xenforo,

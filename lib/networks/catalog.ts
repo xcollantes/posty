@@ -12,6 +12,7 @@ import {
   X_OPTIONS,
   xErrors,
 } from "./options";
+import { PATREON_OPTIONS, patreonErrors } from "./patreonOptions";
 
 export const NETWORK_IDS = [
   "facebook",
@@ -24,6 +25,7 @@ export const NETWORK_IDS = [
   "tiktok",
   "deviantart",
   "fanvue",
+  "patreon",
   "bluesky",
   "mastodon",
   "xenforo",
@@ -61,6 +63,8 @@ export type NetworkInfo = {
   firstComment: boolean;
   options: OptionField[];
   connectKind: "oauth" | "form";
+  /** No API for posting: Posty reminds you when it's due and you finish it there. */
+  byHand?: { url: string };
   /** Shown in the composer and accounts page. */
   warning?: string;
 };
@@ -297,6 +301,25 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
     connectKind: "oauth",
     options: FANVUE_OPTIONS,
   },
+  patreon: {
+    id: "patreon",
+    label: "Patreon",
+    // ponytail: Patreon documents no limits, and you paste the post there
+    // yourself, so these are only sanity caps.
+    maxChars: 50_000,
+    count: codePoints,
+    maxImages: 20,
+    maxVideos: 20,
+    mixedMedia: true,
+    requiresMedia: "none",
+    imageMimes: IMG,
+    threads: false,
+    firstComment: false,
+    connectKind: "oauth",
+    byHand: { url: "https://www.patreon.com/posts/new" },
+    options: PATREON_OPTIONS,
+    warning: "Patreon has no way for apps to post. Posty reminds you when a post is due, and you paste it into Patreon.",
+  },
   bluesky: {
     id: "bluesky",
     label: "Bluesky",
@@ -411,6 +434,7 @@ export const CREDENTIALS = {
   tiktok: appKeys("Client key"),
   deviantart: appKeys("client_id", "client_secret"),
   fanvue: appKeys(),
+  patreon: appKeys(),
   gcs: [
     { name: "bucket", label: "Bucket", type: "text" },
     {
@@ -546,6 +570,7 @@ export function validatePart(
   if (id === "xenforo" && (options.title ?? "").length > 150) errors.push("XenForo forum: title is over 150 characters");
   if (id === "deviantart") errors.push(...deviantArtErrors(options, meta));
   if (id === "fanvue") errors.push(...fanvueErrors(options, part.media, at));
+  if (id === "patreon") errors.push(...patreonErrors(options, meta));
   if (id === "x" && first) errors.push(...xErrors(options, part.media));
   return [...new Set(errors)];
 }

@@ -24,7 +24,7 @@ export const linesOf = (raw = ""): string[] =>
 export const metaLabels = (meta: Meta | undefined, key: string): Map<string, string> =>
   new Map(((meta?.[key] ?? []) as { value: string; label: string }[]).map((c) => [c.value, c.label]));
 
-function isWebAddress(raw: string): boolean {
+export function isWebAddress(raw: string): boolean {
   try {
     return /^https?:$/.test(new URL(raw.trim()).protocol);
   } catch {
