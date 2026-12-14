@@ -15,7 +15,6 @@ export default async function NewPostPage({ searchParams }: PageProps<"/compose"
       <Composer
         {...data}
         initial={{
-          status: "draft",
           parts: [{ text: "", mediaIds: [] }],
           targets:
             typeof account === "string"

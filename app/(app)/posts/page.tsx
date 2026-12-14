@@ -22,6 +22,7 @@ const CELL = "max-sm:block max-sm:border-0 max-sm:py-1";
 
 // Pending targets show nothing: the post's date already says when.
 const TARGET_STATUS: Record<string, { label: string; className: string }> = {
+  todo: { label: "finish by hand", className: "bg-link/12 text-link" },
   publishing: { label: "posting now", className: "bg-link/12 text-link" },
   published: { label: "posted", className: "bg-ok/12 text-ok" },
   failed: { label: "failed", className: "bg-danger/12 text-danger" },
@@ -248,7 +249,13 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
                                   {NETWORKS[a?.network as NetworkId]?.label ?? "Deleted account"}
                                 </span>
                                 <span className="text-muted">{a?.name}</span>
-                                {status && <span className={`chip ${status.className}`}>{status.label}</span>}
+                                {t.status === "todo" ? (
+                                  <Link href={`/compose/${post.postId}`} className={`chip ${status.className}`}>
+                                    {status.label}
+                                  </Link>
+                                ) : (
+                                  status && <span className={`chip ${status.className}`}>{status.label}</span>
+                                )}
                                 {t.url && (
                                   <a
                                     href={t.url}

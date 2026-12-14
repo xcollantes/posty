@@ -4,6 +4,7 @@ import { and, between, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
+import { markTargetPosted } from "@/lib/publisher";
 import { deletePostChecked, retryFailedTargets, savePostAs, type ActionResult, type SavePostInput } from "@/lib/posts";
 import { activeWorkspaceId } from "@/lib/workspaces";
 
@@ -72,6 +73,13 @@ export async function retryPost(postId: string) {
   revalidatePath("/", "layout");
 }
 
+/** Record a post you've finished on the network by hand. */
+export async function markPosted(postTargetId: string) {
+  await requireUser();
+  await markTargetPosted(postTargetId);
+  revalidatePath("/", "layout");
+}
+
 export async function reschedulePost(postId: string, iso: string): Promise<{ ok: boolean; error?: string }> {
   await requireUser();
   const at = new Date(iso);
@@ -86,6 +94,11 @@ export async function reschedulePost(postId: string, iso: string): Promise<{ ok:
     .where(and(eq(schema.postTargets.postId, postId), eq(schema.postTargets.status, "publishing")));
   if (busy.length) return { ok: false, error: "This post is publishing right now" };
   await db.update(schema.posts).set({ scheduledAt: at, updatedAt: new Date() }).where(eq(schema.posts.postId, postId));
+  // Reason: a post waiting to be finished by hand needs its reminder at the new time.
+  await db
+    .update(schema.postTargets)
+    .set({ status: "pending" })
+    .where(and(eq(schema.postTargets.postId, postId), eq(schema.postTargets.status, "todo")));
   revalidatePath("/", "layout");
   return { ok: true };
 }

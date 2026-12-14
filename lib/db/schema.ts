@@ -138,7 +138,7 @@ export const postTargets = pgTable(
       .references(() => socialAccounts.socialAccountId, { onDelete: "cascade" }),
     contentOverride: jsonb("content_override").$type<PostContent | null>(),
     options: jsonb("options").$type<Record<string, string>>().notNull().default({}),
-    // pending | publishing | published | failed
+    // pending | publishing | todo (finish by hand) | published | failed
     status: text("status").notNull().default("pending"),
     attemptCount: smallint("attempt_count").notNull().default(0),
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),

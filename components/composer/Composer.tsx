@@ -44,7 +44,6 @@ const defaultOptions = (acct: ComposerAccount) =>
 export function Composer({ workspaceId, accounts, library, snippets, tags, initial, nextSlot, timezone }: Props) {
   const router = useRouter();
   const byId = useMemo(() => new Map(accounts.map((a) => [a.socialAccountId, a])), [accounts]);
-  const readOnly = initial.status === "published" || initial.status === "partial";
 
   const [selected, setSelected] = useState<string[]>(
     initial.targets.map((t) => t.socialAccountId).filter((id) => byId.has(id)),
@@ -150,7 +149,7 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
     });
   }
 
-  if (readOnly) {
+  if (initial.readOnly) {
     return (
       <div className="space-y-6">
         <Card>

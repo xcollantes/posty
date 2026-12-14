@@ -2,9 +2,10 @@
 
 Write a post once and publish it to Facebook Pages, Instagram, Threads, X,
 LinkedIn, Pinterest, YouTube, TikTok, DeviantArt, Fanvue, Bluesky, Mastodon
-and XenForo forums. Posty is a self-hosted scheduler in the spirit of Buffer
-and Mixpost. It runs in Docker and is reachable only from your own Tailscale
-network.
+and XenForo forums. For Patreon, which has no way for apps to post, it reminds
+you when a post is due and has everything ready to paste. Posty is a
+self-hosted scheduler in the spirit of Buffer and Mixpost. It runs in Docker
+and is reachable only from your own Tailscale network.
 
 ![The Posty composer: one post going to five accounts, with a live
 Instagram preview](docs/images/composer.png)
@@ -161,6 +162,7 @@ right there. Every other network needs a developer app first:
 | [TikTok](docs/tiktok.md)                          | a TikTok account                  |
 | [DeviantArt](docs/deviantart.md)                  | an account with a verified email  |
 | [Fanvue](docs/fanvue.md)                          | a Fanvue creator account          |
+| [Patreon](docs/patreon.md) (reminders only)       | a Patreon creator page            |
 | [Bluesky](docs/networks.md#bluesky)               | an app password, no developer app |
 | [Mastodon](docs/networks.md#mastodon)             | your instance's name, no app      |
 | [XenForo forums](docs/networks.md#xenforo-forums) | your forum login, no app          |
@@ -306,8 +308,8 @@ With Funnel on:
   crashes mid-publish, or a post comes due more than an hour late because the
   worker was down, the post is marked *failed* instead. Check the network,
   then click **Retry**.
-- **Failure alerts**: set `NOTIFY_WEBHOOK_URL` to a Slack- or
-  Discord-compatible webhook.
+- **Failure alerts and Patreon reminders**: set `NOTIFY_WEBHOOK_URL` to a
+  Slack- or Discord-compatible webhook.
 - **LinkedIn** tokens can't be renewed by personal apps. A banner asks you to
   reconnect every 60 days.
 - **Locked out** (lost every device with a passkey):

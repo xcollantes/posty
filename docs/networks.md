@@ -17,6 +17,7 @@ Pick a guide:
 | [TikTok](tiktok.md)               | a TikTok account                              |
 | [DeviantArt](deviantart.md)       | a DeviantArt account with a verified email    |
 | [Fanvue](fanvue.md)               | a Fanvue creator account                      |
+| [Patreon](patreon.md)             | a Patreon creator page (reminders only)       |
 | [Bluesky](#bluesky)               | an app password                               |
 | [Mastodon](#mastodon)             | your instance's name                          |
 | [XenForo forums](#xenforo-forums) | your forum username and password              |
@@ -61,9 +62,10 @@ Every network can have several accounts: click Connect again for each one.
 
 - **YouTube, Instagram, TikTok, Mastodon**: Posty asks the network to show
   its login or account picker each time, so you can pick another account.
-- **X, LinkedIn, Pinterest, DeviantArt, Fanvue, Threads**: these use whichever
-  account this browser is signed in to. Switch accounts (or sign out) on that
-  site first. If you get the same account back, the Accounts page says so.
+- **X, LinkedIn, Pinterest, DeviantArt, Fanvue, Patreon, Threads**: these use
+  whichever account this browser is signed in to. Switch accounts (or sign
+  out) on that site first. If you get the same account back, the Accounts page
+  says so.
 - **Facebook**: one connect adds every Page you grant. To add Pages later,
   Connect again and select them in the dialog.
 - **Bluesky**: enter the other handle and its app password.

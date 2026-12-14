@@ -238,6 +238,27 @@ describe("validation", () => {
       ]);
     }
   });
+  it("needs a Patreon audience, and tiers only with Selected tiers", () => {
+    const meta = { tiers: [{ value: "11", label: "Gold ($5.00)" }] };
+    const pt = (options: Record<string, string>) =>
+      validatePart("patreon", { text: "hi", media: [] }, { title: "Post", ...options }, meta);
+    expect(pt({ audience: "public" })).toEqual([]);
+    expect(pt({ audience: "paid" })).toEqual([]);
+    expect(pt({ audience: "tiers", tiers: "11" })).toEqual([]);
+    expect(pt({})).toEqual(["Patreon: Who can see it is required"]);
+    expect(pt({ audience: "tiers" })).toEqual(["Patreon: pick at least one tier"]);
+    expect(pt({ audience: "tiers", tiers: "11,99" })).toEqual(["Patreon: choose tiers from this account's list"]);
+    for (const audience of ["public", "paid"]) {
+      expect(pt({ audience, tiers: "11" })).toEqual(["Patreon: tiers need Who can see it set to Selected tiers"]);
+    }
+    expect(pt({ audience: "public", embedUrl: "https://example.com/v" })).toEqual([]);
+    expect(pt({ audience: "public", embedUrl: "javascript:alert(1)" })).toEqual([
+      "Patreon: the link to embed must be a web address",
+    ]);
+    expect(optionErrors("patreon", { audience: "everyone" })).toEqual([
+      "Patreon: audience must be one of public, paid, tiers",
+    ]);
+  });
   it("reads Fanvue poll answers with their emoji", () => {
     expect(fanvueAnswers("🔥 Red\n\n Blue \n👩‍🎨Studio\n🇫🇷 France\n100%")).toEqual([
       { emoji: "🔥", text: "Red" },
