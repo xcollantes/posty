@@ -32,6 +32,10 @@ back.
    under **App settings** → **Basic**. Without one, the Unified login tab
    doesn't appear.
 
+   You don't need a registered business for the portfolio. When Meta asks
+   for a business email, you can use any address at
+   `business.facebook.com`, such as `whatever@business.facebook.com`.
+
 ## 3. Create a login configuration
 
 1. In the left sidebar, open **Use cases** → **Manage messaging & content on
