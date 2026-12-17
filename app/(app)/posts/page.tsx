@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { and, asc, count, desc, eq, exists, ilike, inArray, sql, type SQL } from "drizzle-orm";
 import { ExternalLink, ImageIcon, Inbox, MessagesSquare, Search } from "lucide-react";
+import { rowToMedia } from "@/components/composer/media";
 import { Page } from "@/components/ui";
 import { db, schema } from "@/lib/db";
 import { NETWORKS, type NetworkId } from "@/lib/networks/catalog";
@@ -82,19 +83,14 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
   ]);
   const ids = posts.map((p) => p.postId);
   const mediaIds = posts.flatMap((p) => p.content.parts.flatMap((part) => part.mediaIds));
-  const [targets, postTags, mediaKinds] = ids.length
+  const [targets, postTags, mediaRows] = ids.length
     ? await Promise.all([
         db.select().from(schema.postTargets).where(inArray(schema.postTargets.postId, ids)),
         db.select().from(schema.postTags).where(inArray(schema.postTags.postId, ids)),
-        mediaIds.length
-          ? db
-              .select({ mediaId: schema.media.mediaId, mime: schema.media.mime })
-              .from(schema.media)
-              .where(inArray(schema.media.mediaId, mediaIds))
-          : [],
+        mediaIds.length ? db.select().from(schema.media).where(inArray(schema.media.mediaId, mediaIds)) : [],
       ])
     : [[], [], []];
-  const isVideo = new Map(mediaKinds.map((m) => [m.mediaId, m.mime.startsWith("video/")]));
+  const mediaById = new Map(mediaRows.map((m) => [m.mediaId, rowToMedia(m)]));
   const plural = (n: number, word: string) => (n === 1 ? `1 ${word}` : `${n} ${word}s`);
   const accountById = new Map(accounts.map((a) => [a.socialAccountId, a]));
   const tagById = new Map(tags.map((t) => [t.tagId, t]));
@@ -192,7 +188,9 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
                 const ts = targets.filter((t) => t.postId === post.postId);
                 const first = post.content.parts[0];
                 const attached = post.content.parts.flatMap((p) => p.mediaIds);
-                const videos = attached.filter((id) => isVideo.get(id)).length;
+                const videos = attached.filter((id) => mediaById.get(id)?.kind === "video").length;
+                // The first image or video, shown beside the text.
+                const thumb = mediaById.get(attached[0] ?? "");
                 const images = attached.length - videos;
                 const mediaLabel = [images && plural(images, "image"), videos && plural(videos, "video")]
                   .filter(Boolean)
@@ -211,31 +209,50 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
                       )}
                     </td>
                     <td className={CELL}>
-                      <Link href={`/compose/${post.postId}`} className="line-clamp-2 font-medium text-fg">
-                        {first?.text || <span className="text-muted">(media only)</span>}
-                      </Link>
-                      {(post.content.parts.length > 1 || mediaLabel || postTagList.length > 0) && (
-                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          {post.content.parts.length > 1 && (
-                            <span className="chip bg-soft text-muted">
-                              <MessagesSquare className="size-3" />
-                              Thread of {post.content.parts.length}
-                            </span>
+                      <div className="flex items-start gap-3">
+                        {thumb && (
+                          <Link
+                            href={`/compose/${post.postId}`}
+                            className="block size-16 shrink-0 overflow-hidden rounded-lg bg-soft"
+                            tabIndex={-1}
+                            aria-hidden
+                          >
+                            {thumb.kind === "video" ? (
+                              <video src={thumb.src} className="size-full object-cover" muted preload="metadata" />
+                            ) : (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={thumb.src} alt="" className="size-full object-cover" loading="lazy" />
+                            )}
+                          </Link>
+                        )}
+                        <div className="min-w-0">
+                          <Link href={`/compose/${post.postId}`} className="line-clamp-2 font-medium text-fg">
+                            {first?.text || <span className="text-muted">(media only)</span>}
+                          </Link>
+                          {(post.content.parts.length > 1 || mediaLabel || postTagList.length > 0) && (
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {post.content.parts.length > 1 && (
+                                <span className="chip bg-soft text-muted">
+                                  <MessagesSquare className="size-3" />
+                                  Thread of {post.content.parts.length}
+                                </span>
+                              )}
+                              {mediaLabel && (
+                                <span className="chip bg-soft text-muted">
+                                  <ImageIcon className="size-3" />
+                                  {mediaLabel}
+                                </span>
+                              )}
+                              {postTagList.map((t) => (
+                                <span key={t.tagId} className="chip bg-soft text-fg">
+                                  <span className="size-2 rounded-full" style={{ background: t.color }} />
+                                  {t.name}
+                                </span>
+                              ))}
+                            </div>
                           )}
-                          {mediaLabel && (
-                            <span className="chip bg-soft text-muted">
-                              <ImageIcon className="size-3" />
-                              {mediaLabel}
-                            </span>
-                          )}
-                          {postTagList.map((t) => (
-                            <span key={t.tagId} className="chip bg-soft text-fg">
-                              <span className="size-2 rounded-full" style={{ background: t.color }} />
-                              {t.name}
-                            </span>
-                          ))}
                         </div>
-                      )}
+                      </div>
                     </td>
                     <td className={CELL}>
                       <ul className="space-y-1.5">
