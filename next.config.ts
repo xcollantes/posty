@@ -25,8 +25,20 @@ function gitCommit(): string {
 // host. APP_URL is listed too in case a proxy rewrites it.
 const appHost = process.env.APP_URL ? new URL(process.env.APP_URL).host : "";
 
+const securityHeaders = [
+  // ponytail: no script-src, which needs a nonce per request and so a dynamic
+  // render of every page. Add it if Posty ever shows HTML it didn't write.
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
+  // Sign-in links carry their token in the path.
+  { key: "Referrer-Policy", value: "same-origin" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  // Browsers ignore this over plain http, so localhost installs are unaffected.
+  { key: "Strict-Transport-Security", value: "max-age=31536000" },
+];
+
 const nextConfig: NextConfig = {
   output: "standalone",
+  headers: async () => [{ source: "/:path*", headers: securityHeaders }],
   env: { APP_VERSION: gitCommit() },
   serverExternalPackages: ["sharp", "postgres"],
   experimental: {
