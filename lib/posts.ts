@@ -280,9 +280,11 @@ export async function retryFailedTargets(postId: string): Promise<{ error?: stri
     )
     .returning({ id: schema.postTargets.postTargetId });
   if (!requeued.length) return { error: "The accounts that failed are in another workspace now" };
+  // Reason: claimDue compares with the DB clock, so a host clock running ahead
+  // would make the retry wait.
   await db
     .update(schema.posts)
-    .set({ status: "scheduled", scheduledAt: new Date(), updatedAt: new Date() })
+    .set({ status: "scheduled", scheduledAt: sql`now()`, updatedAt: new Date() })
     .where(eq(schema.posts.postId, postId));
   return {};
 }
