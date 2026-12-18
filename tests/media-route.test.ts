@@ -2,7 +2,7 @@
  * The upload route against a real Postgres (compose.dev.yml) and a temporary
  * media folder. Skipped when DATABASE_URL isn't reachable.
  */
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { sql } from "drizzle-orm";
@@ -74,6 +74,24 @@ describe.runIf(reachable)("POST /api/media", () => {
       height: 2,
       sizeBytes: png.length,
     });
+  });
+
+  it("strips the GPS position and bakes in the orientation", async () => {
+    session = { userId: "someone" };
+    const photo = await sharp({ create: { width: 40, height: 20, channels: 3, background: "#0f0" } })
+      .jpeg()
+      .withExif({ IFD3: { GPSLatitudeRef: "N", GPSLatitude: "47/1 36/1 0/1" } })
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+    expect((await sharp(photo).metadata()).exif?.length).toBeGreaterThan(0);
+    const row = await (await post(new Uint8Array(photo), "?name=route-test-gps.jpg")).json();
+    const saved = await readFile(path.join(dir, row.fileName));
+    const meta = await sharp(saved).metadata();
+    expect(meta.exif).toBeUndefined();
+    expect(meta.orientation).toBeUndefined();
+    expect(meta).toMatchObject({ width: 20, height: 40 });
+    expect(row).toMatchObject({ width: 20, height: 40, sizeBytes: saved.length });
+    expect((await readdir(dir)).filter((f) => /tmp|part/.test(f))).toEqual([]);
   });
 
   it("stores a mislabelled file under its real type", async () => {
