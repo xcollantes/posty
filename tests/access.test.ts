@@ -283,6 +283,12 @@ describe.runIf(reachable)("access", () => {
       expect((await posts.approvePost(postId, seen)).error).toMatch(/changed/);
       expect(await posts.approvePost(postId, await version(postId))).toEqual({});
       me = users.writer;
+      for (const id of [media.mediaId, media.mediaId.toUpperCase()]) {
+        expect((await library.updateAltText(id, "sneaky")).error).toMatch(/approved post/);
+        expect((await library.deleteMedia(id)).error).toMatch(/Used by/);
+      }
+      // Retry sends a failed post without another approval.
+      await db.update(schema.posts).set({ status: "failed" }).where(eq(schema.posts.postId, postId));
       expect((await library.updateAltText(media.mediaId, "sneaky")).error).toMatch(/approved post/);
       expect(await alt()).toBe("new");
       me = users.publisher;
