@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, asc, count, desc, eq, exists, ilike, inArray, sql, type SQL } from "drizzle-orm";
-import { ExternalLink, ImageIcon, Inbox, MessagesSquare, Search } from "lucide-react";
+import { ExternalLink, ImageIcon, Inbox, MessagesSquare, Repeat, Search } from "lucide-react";
 import { rowToMedia } from "@/components/composer/media";
 import { Page } from "@/components/ui";
 import { db, schema } from "@/lib/db";
 import { NETWORKS, type NetworkId } from "@/lib/networks/catalog";
+import { repeatLabel } from "@/lib/repeat";
 import { requireWorkspace } from "@/lib/workspaces";
 import { ApproveButton } from "./ApproveButton";
 import { PostActions } from "./PostActions";
@@ -110,7 +111,12 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
   const filtered = Boolean(q || accountFilter || tagFilter);
 
   return (
-    <Page title="Posts" description="Everything scheduled, drafted, published and failed.">
+    <Page title="Posts" description={
+        <>
+          Everything scheduled, drafted, published and failed. <Link href="/posts/import">Import a CSV</Link> to add many at
+          once.
+        </>
+      }>
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
           <nav className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-soft p-1 [scrollbar-width:none]">
@@ -235,12 +241,18 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
                           <Link href={`/compose/${post.postId}`} className="line-clamp-2 font-medium text-fg">
                             {first?.text || <span className="text-muted">(media only)</span>}
                           </Link>
-                          {(post.content.parts.length > 1 || mediaLabel || postTagList.length > 0) && (
+                          {(post.content.parts.length > 1 || mediaLabel || post.repeatRule || postTagList.length > 0) && (
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
                               {post.content.parts.length > 1 && (
                                 <span className="chip bg-soft text-muted">
                                   <MessagesSquare className="size-3" />
                                   Thread of {post.content.parts.length}
+                                </span>
+                              )}
+                              {post.repeatRule && (
+                                <span className="chip bg-soft text-muted">
+                                  <Repeat className="size-3" />
+                                  {repeatLabel(post.repeatRule)}
                                 </span>
                               )}
                               {mediaLabel && (

@@ -5,9 +5,10 @@ import { revalidatePath } from "next/cache";
 import { logActivity } from "@/lib/activity";
 import { requireUser } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
+import { importPosts } from "@/lib/import-posts";
 import { markTargetPosted } from "@/lib/publisher";
 import { approvePostAs, deletePostChecked, retryFailedTargets, savePostAs, type ActionResult, type SavePostInput } from "@/lib/posts";
-import { activeWorkspaceId, requireRow } from "@/lib/workspaces";
+import { activeWorkspaceId, requireRow, requireWorkspace } from "@/lib/workspaces";
 
 export type { ActionResult, SavePostInput, TargetInput } from "@/lib/posts";
 
@@ -15,6 +16,25 @@ export async function savePost(input: SavePostInput): Promise<ActionResult> {
   const result = await savePostAs(await requireUser(), input);
   if (result.ok) revalidatePath("/", "layout");
   return result;
+}
+
+/** Add a post for each row of a CSV file. */
+export async function importPostsForm(
+  _prev: { error?: string; ok?: string } | undefined,
+  form: FormData,
+): Promise<{ error?: string; ok?: string }> {
+  const { user, workspaceId } = await requireWorkspace();
+  const file = form.get("file");
+  if (!(file instanceof File) || !file.size) return { error: "Choose a CSV file" };
+  let csv: string;
+  try {
+    csv = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+  } catch {
+    return { error: 'This file isn\'t UTF-8 text. In Excel, save it as "CSV UTF-8".' };
+  }
+  const { count, error } = await importPosts(user, workspaceId, csv, form.has("schedule"));
+  revalidatePath("/", "layout");
+  return error ? { error } : { ok: `Added ${count === 1 ? "1 post" : `${count} posts`}` };
 }
 
 export async function deletePost(postId: string) {
