@@ -41,6 +41,9 @@ days](docs/images/calendar.png)
 - **Workspaces**: run several companies from one install. Each gets its own
   accounts, posts, ideas, media, tags, snippets, queue and network apps, with
   a switcher in the header. Add them in **Settings**.
+- **Roles and approvals**: owners run everything; members only open the
+  workspaces you add them to. A member who can't publish sends posts for
+  approval, and each post keeps a history of who did what.
 - **Encrypted per workspace**: tokens and app keys are encrypted with a key
   of the workspace's own, wrapped by a master key kept outside the database.
   Changing app keys takes a fresh passkey check, and every change is logged.
@@ -132,11 +135,22 @@ Face ID, Windows Hello, a password manager or a security key). The link
 works once and expires after 7 days. Add a passkey for each of your other
 devices in **Settings → Passkeys**.
 
-To add someone, enter their email in **Settings → Add a user** and send them
-the link it shows. Until they create a passkey, **New sign-in link** next to
+To add someone, enter their email in **Settings → Add a user**, pick their
+role and send them the link it shows. Until they create a passkey, **New sign-in link** next to
 their name replaces a lost or expired link. Once someone has a passkey, only
 the `signin-link` command on the server can make them a link, so no Posty
 user can add a passkey to another's account.
+
+| Role                           | Can                                        |
+|--------------------------------|--------------------------------------------|
+| Owner                          | Everything, in every workspace             |
+| Member, publishes and approves | Write, schedule and approve posts          |
+| Member, writes                 | Write posts, which wait for approval       |
+
+Members get one of the two levels per workspace. Only owners connect accounts
+and manage app credentials, workspaces and users. Set `NOTIFY_WEBHOOK_URL` to
+hear about posts waiting for approval. Everyone who had a login before roles
+existed becomes an owner.
 
 ### 4. Set up media hosting (Instagram, Threads, Facebook video)
 
@@ -402,10 +416,11 @@ docker compose exec db psql -U posty -c "
 
 ## Known limits
 
-- **Workspaces** organise your data but don't protect it: everyone who can log
-  in can open every workspace. Encryption keeps each workspace's secrets
-  apart in the database, not from Posty's own users. The open workspace is
-  per browser, not per tab, so two tabs follow whichever switched last.
+- **Workspaces** are per browser, not per tab, so two tabs follow whichever
+  switched last. Uploaded files are private by their random name only: anyone
+  who can reach Posty and has a file's link can open it.
+- **Queue times** follow the timezone of whoever adds the post, so keep
+  everyone in a workspace on the same one in Settings.
 - **X** charges per post, and more for posts with links.
 - **LinkedIn** posts to your personal profile only. Company Pages need an API
   that LinkedIn grants only to organizations.
