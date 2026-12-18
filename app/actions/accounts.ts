@@ -3,7 +3,7 @@
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { moveAccountTo, saveConnected, toAccount, withFreshToken } from "@/lib/accounts";
-import { requireUser, stepUpFresh } from "@/lib/auth";
+import { requireUser, STEP_UP, stepUpFresh } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { networks } from "@/lib/networks";
 import { isCredentialProvider, type NetworkId } from "@/lib/networks/catalog";
@@ -24,11 +24,13 @@ export async function connectWithForm(networkId: string, values: Record<string, 
   }
 }
 
-export async function disconnectAccount(socialAccountId: string) {
+export async function disconnectAccount(socialAccountId: string): Promise<{ error?: string }> {
   await requireUser();
+  if (!(await stepUpFresh())) return { error: STEP_UP };
   // Cascades to post_targets; posts already published stay on the network.
   await db.delete(schema.socialAccounts).where(eq(schema.socialAccounts.socialAccountId, socialAccountId));
   revalidatePath("/", "layout");
+  return {};
 }
 
 export async function setAccountActive(socialAccountId: string, isActive: boolean) {

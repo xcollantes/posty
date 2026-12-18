@@ -130,7 +130,11 @@ export function AccountRowActions({
           disabled={pending}
           onClick={() => {
             if (window.confirm("Disconnect this account? Its scheduled posts to this account are removed.")) {
-              start(() => disconnectAccount(socialAccountId));
+              start(async () => {
+                const confirmed = await ensureStepUp();
+                const res = confirmed.error ? confirmed : await disconnectAccount(socialAccountId);
+                setMessage(res.error ?? null);
+              });
             }
           }}
         >

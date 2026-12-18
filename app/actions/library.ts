@@ -13,7 +13,7 @@ import { and, count, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createSession, destroySession, markStepUp, requireUser, restartSessions, stepUpFresh } from "@/lib/auth";
+import { createSession, destroySession, markStepUp, requireUser, restartSessions, STEP_UP, stepUpFresh } from "@/lib/auth";
 import { sign, unsign } from "@/lib/crypto";
 import { db, schema } from "@/lib/db";
 import { appUrl } from "@/lib/env";
@@ -30,8 +30,6 @@ const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 // call and the verify call. Registration and step-up also bind it to one user.
 const CHALLENGE_COOKIE = "posty_webauthn";
 type Challenge = { challenge: string; userId?: string; stepUp?: boolean };
-
-const STEP_UP = "Confirm it's you with your passkey, then try again.";
 
 async function saveChallenge(c: Challenge) {
   (await cookies()).set(CHALLENGE_COOKIE, sign(c, 300), {
@@ -354,9 +352,13 @@ export async function newSignInLink(userId: string): Promise<FormState> {
   return { ok: `Send them this link (one use, valid ${SIGN_IN_LINK_DAYS} days): ${url}` };
 }
 
-export async function deleteUser(userId: string) {
+export async function deleteUser(userId: string): Promise<FormState> {
   const me = await requireUser();
-  if (me.userId === userId) return;
+  if (me.userId === userId) return { error: "You can't remove yourself" };
+  if (!(await stepUpFresh())) return { error: STEP_UP };
+  const [user] = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.userId, userId));
+  // Reason: MCP acts as this user, and it's the one the server's owner set up.
+  if (user && user.email === process.env.ADMIN_EMAIL?.toLowerCase()) return { error: "That's the ADMIN_EMAIL user, who can't be removed" };
   await db.delete(schema.users).where(eq(schema.users.userId, userId));
   revalidatePath("/settings");
 }

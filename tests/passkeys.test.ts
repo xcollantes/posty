@@ -193,4 +193,43 @@ describe.runIf(reachable)("step-up", () => {
     expect((await newSignInLink(userId))?.error).toMatch(/passkey/);
     expect(await passkeyRegisterOptions()).toMatchObject({ stepUp: true });
   });
+
+  it("gates removing users, accounts and workspaces", async () => {
+    const { deleteUser } = await import("@/app/actions/library");
+    const { disconnectAccount } = await import("@/app/actions/accounts");
+    const { deleteWorkspace } = await import("@/app/actions/workspaces");
+    const [other] = await db
+      .insert(schema.users)
+      .values({ email: `passkeys-test-${crypto.randomUUID()}@example.test`, name: "Other" })
+      .returning();
+    const [account] = await db
+      .insert(schema.socialAccounts)
+      .values({ workspaceId, network: "bluesky", providerAccountId: crypto.randomUUID(), name: "A" })
+      .returning();
+    const [spare] = await db
+      .insert(schema.workspaces)
+      .values({ name: `passkeys-test-${crypto.randomUUID()}` })
+      .returning();
+    const removeAll = async () => [
+      await deleteUser(other.userId),
+      await disconnectAccount(account.socialAccountId),
+      await deleteWorkspace(spare.workspaceId),
+    ];
+    const left = async () => [
+      ...(await db.select().from(schema.users).where(eq(schema.users.userId, other.userId))),
+      ...(await db.select().from(schema.socialAccounts).where(eq(schema.socialAccounts.workspaceId, workspaceId))),
+      ...(await db.select().from(schema.workspaces).where(eq(schema.workspaces.workspaceId, spare.workspaceId))),
+    ];
+
+    await verified("6 minutes");
+    for (const res of await removeAll()) expect(res?.error).toMatch(/passkey/);
+    expect(await left()).toHaveLength(3);
+
+    await verified("1 minute");
+    vi.stubEnv("ADMIN_EMAIL", other.email.toUpperCase());
+    expect((await deleteUser(other.userId))?.error).toMatch(/ADMIN_EMAIL/);
+    vi.unstubAllEnvs();
+    for (const res of await removeAll()) expect(res?.error).toBeUndefined();
+    expect(await left()).toEqual([]);
+  });
 });

@@ -121,6 +121,7 @@ export default async function SettingsPage() {
                       title={`Delete ${w.name}`}
                       confirm={`Delete the workspace "${w.name}"? Its tags, snippets, queue times and app credentials go with it, and the credentials can't be recovered.`}
                       className="icon-btn icon-btn-danger"
+                      stepUp
                     />
                   )}
                 </li>
@@ -159,6 +160,7 @@ export default async function SettingsPage() {
                     title="Remove"
                     confirm={`Remove ${u.email}?`}
                     className="icon-btn icon-btn-danger"
+                    stepUp
                   />
                 )}
               </li>

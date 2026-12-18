@@ -3,7 +3,7 @@
 import { count, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { requireUser } from "@/lib/auth";
+import { requireUser, STEP_UP, stepUpFresh } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { appUrl } from "@/lib/env";
 import { WORKSPACE_COOKIE } from "@/lib/workspaces";
@@ -49,10 +49,11 @@ export async function renameWorkspace(workspaceId: string, _prev: FormState, for
 }
 
 /** Foreign keys refuse this while the workspace has accounts, posts, ideas or media. */
-export async function deleteWorkspace(workspaceId: string) {
+export async function deleteWorkspace(workspaceId: string): Promise<FormState> {
   await requireUser();
+  if (!(await stepUpFresh())) return { error: STEP_UP };
   const [{ n }] = await db.select({ n: count() }).from(schema.workspaces);
-  if (n <= 1) return;
+  if (n <= 1) return { error: "The last workspace can't be deleted" };
   await db.delete(schema.workspaces).where(eq(schema.workspaces.workspaceId, workspaceId));
   revalidatePath("/", "layout");
 }
