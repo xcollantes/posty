@@ -407,7 +407,7 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
     firstComment: false,
     connectKind: "form",
     options: DISCORD_OPTIONS,
-    warning: "Each file can be 20 MB, or more on servers with boosts.",
+    warning: "Discord takes files up to 20 MB, or more on servers with boosts.",
   },
   xenforo: {
     id: "xenforo",
