@@ -9,7 +9,9 @@ import { activeWorkspaceId } from "@/lib/workspaces";
 
 /** Begin an OAuth connect: remember state + PKCE verifier, then redirect. */
 export async function GET(request: Request, ctx: RouteContext<"/api/connect/[network]/start">) {
-  if (!(await getUser())) return Response.redirect(new URL("/login", appUrl()).toString(), 303);
+  const user = await getUser();
+  if (!user) return Response.redirect(new URL("/login", appUrl()).toString(), 303);
+  if (user.role !== "owner") return accountsRedirect({ error: "Only an owner can connect accounts" });
   const { network: id } = await ctx.params;
   const network = networks[id as NetworkId];
   if (!network || network.connect.kind !== "oauth") return new Response("Not found", { status: 404 });

@@ -42,6 +42,7 @@ async function main() {
       email: email.toLowerCase(),
       name: email.split("@")[0],
       timezone: process.env.TZ || "UTC",
+      role: "owner",
     });
     console.log(
       `created admin ${email}. Get a link to create your passkey with: ` +

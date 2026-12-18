@@ -12,7 +12,7 @@ const SESSION_DAYS = 30;
 /** What an action answers when stepUpFresh() is false. */
 export const STEP_UP = "Confirm it's you with your passkey, then try again.";
 
-export type CurrentUser = { userId: string; email: string; name: string; timezone: string };
+export type CurrentUser = { userId: string; email: string; name: string; timezone: string; role: "owner" | "member" };
 
 export async function createSession(userId: string) {
   const token = randomToken();
@@ -52,6 +52,7 @@ export const getUser = cache(async (): Promise<CurrentUser | null> => {
       email: schema.users.email,
       name: schema.users.name,
       timezone: schema.users.timezone,
+      role: schema.users.role,
     })
     .from(schema.sessions)
     .innerJoin(schema.users, eq(schema.users.userId, schema.sessions.userId))
@@ -64,6 +65,13 @@ export const getUser = cache(async (): Promise<CurrentUser | null> => {
 export async function requireUser(): Promise<CurrentUser> {
   const user = await getUser();
   if (!user) redirect("/login");
+  return user;
+}
+
+/** For actions only owners see. Members who call one anyway get an error page. */
+export async function requireOwner(): Promise<CurrentUser> {
+  const user = await requireUser();
+  if (user.role !== "owner") throw new Error("Only an owner can do this");
   return user;
 }
 

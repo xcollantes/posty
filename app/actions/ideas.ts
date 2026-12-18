@@ -3,11 +3,10 @@
 import { TZDate } from "@date-fns/tz";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
 import { createIdeaGroup, deleteIdea, deleteIdeaGroup, ideaPostInput, saveIdea } from "@/lib/ideas";
 import { NETWORK_IDS } from "@/lib/networks/catalog";
 import { savePostAs } from "@/lib/posts";
-import { requireWorkspace } from "@/lib/workspaces";
+import { requireRow, requireWorkspace } from "@/lib/workspaces";
 
 type FormState = { error?: string; ok?: string } | undefined;
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -21,6 +20,7 @@ function targetAt(value: string, timezone: string): string | null {
 export async function saveIdeaForm(_prev: FormState, form: FormData): Promise<FormState> {
   const { user, workspaceId } = await requireWorkspace();
   const ideaId = str(form, "ideaId") || undefined;
+  if (ideaId && !(await requireRow("idea", ideaId))) return { error: "Idea not found" };
   const result = await saveIdea(
     {
       workspaceId,
@@ -41,13 +41,13 @@ export async function saveIdeaForm(_prev: FormState, form: FormData): Promise<Fo
 }
 
 export async function moveIdea(ideaId: string, ideaGroupId: string) {
-  await requireUser();
+  if (!(await requireRow("idea", ideaId))) return;
   await saveIdea({ ideaGroupId: ideaGroupId || null }, ideaId);
   revalidatePath("/ideas");
 }
 
 export async function removeIdea(ideaId: string) {
-  await requireUser();
+  if (!(await requireRow("idea", ideaId))) return;
   await deleteIdea(ideaId);
   revalidatePath("/ideas");
 }
@@ -62,17 +62,17 @@ export async function addIdeaGroup(_prev: FormState, form: FormData): Promise<Fo
 }
 
 export async function removeIdeaGroup(ideaGroupId: string) {
-  await requireUser();
+  if (!(await requireRow("ideaGroup", ideaGroupId))) return;
   await deleteIdeaGroup(ideaGroupId);
   revalidatePath("/ideas");
 }
 
 /** Turn an idea into a draft and open it. The draft now holds the content, so the idea goes. */
 export async function ideaToPost(ideaId: string) {
-  const user = await requireUser();
-  const input = await ideaPostInput(ideaId);
+  const row = await requireRow("idea", ideaId);
+  const input = row && (await ideaPostInput(ideaId));
   if (!input) redirect("/ideas");
-  const result = await savePostAs(user, { ...input, mode: "draft" });
+  const result = await savePostAs(row.user, { ...input, mode: "draft" });
   if (!result.ok) throw new Error(result.error);
   await deleteIdea(ideaId);
   revalidatePath("/", "layout");

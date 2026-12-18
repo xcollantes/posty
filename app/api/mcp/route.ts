@@ -22,6 +22,7 @@ async function handle(request: Request): Promise<Response> {
       email: schema.users.email,
       name: schema.users.name,
       timezone: schema.users.timezone,
+      role: schema.users.role,
     })
     .from(schema.users)
     .where(eq(schema.users.email, email));

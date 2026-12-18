@@ -33,7 +33,7 @@ describe.runIf(reachable)("sign-in links", () => {
   beforeAll(async () => {
     [{ userId }] = await db
       .insert(schema.users)
-      .values({ email: `passkeys-test-${crypto.randomUUID()}@example.test`, name: "Test" })
+      .values({ email: `passkeys-test-${crypto.randomUUID()}@example.test`, name: "Test", role: "owner" })
       .returning();
   });
 
@@ -77,7 +77,7 @@ describe.runIf(reachable)("issuing links in Settings", () => {
   const makeUser = async () => {
     const [{ userId }] = await db
       .insert(schema.users)
-      .values({ email: `passkeys-test-${crypto.randomUUID()}@example.test`, name: "Test" })
+      .values({ email: `passkeys-test-${crypto.randomUUID()}@example.test`, name: "Test", role: "owner" })
       .returning();
     ids.push(userId);
     return userId;
@@ -133,7 +133,7 @@ describe.runIf(reachable)("step-up", () => {
   beforeAll(async () => {
     [{ userId }] = await db
       .insert(schema.users)
-      .values({ email: `passkeys-test-${crypto.randomUUID()}@example.test`, name: "Test" })
+      .values({ email: `passkeys-test-${crypto.randomUUID()}@example.test`, name: "Test", role: "owner" })
       .returning();
     [{ workspaceId }] = await db
       .insert(schema.workspaces)

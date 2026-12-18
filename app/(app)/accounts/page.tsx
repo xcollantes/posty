@@ -16,6 +16,7 @@ export const metadata: Metadata = { title: "Accounts" };
 
 export default async function AccountsPage({ searchParams }: PageProps<"/accounts">) {
   const { user, workspaceId } = await requireWorkspace();
+  const isOwner = user.role === "owner";
   const { error, connected, elsewhere, network } = await searchParams;
   const inOther = Number(elsewhere) || 0;
   const workspaces = await listWorkspaces();
@@ -87,7 +88,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
 
         <Card title="Connected accounts" flush className="overflow-hidden">
           {accounts.length === 0 ? (
-            <p className="hint p-5">None yet. Add one below.</p>
+            <p className="hint p-5">{isOwner ? "None yet. Add one below." : "None yet. An owner can add them."}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="data-table min-w-[600px] [&_td]:align-middle">
@@ -129,16 +130,18 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
                           )}
                         </td>
                         <td>
-                          <AccountRowActions
-                            socialAccountId={a.socialAccountId}
-                            isActive={a.isActive}
-                            moveTo={moveTo}
-                            reconnectHref={
-                              info.connectKind === "oauth" && a.network !== "mastodon"
-                                ? `/api/connect/${a.network}/start`
-                                : null
-                            }
-                          />
+                          {isOwner && (
+                            <AccountRowActions
+                              socialAccountId={a.socialAccountId}
+                              isActive={a.isActive}
+                              moveTo={moveTo}
+                              reconnectHref={
+                                info.connectKind === "oauth" && a.network !== "mastodon"
+                                  ? `/api/connect/${a.network}/start`
+                                  : null
+                              }
+                            />
+                          )}
                         </td>
                       </tr>
                     );
@@ -149,6 +152,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
           )}
         </Card>
 
+        {isOwner && (<>
         <Card
           title="Add an account"
           hint={
@@ -204,6 +208,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
         >
           {credentials("gcs")}
         </Card>
+        </>)}
       </div>
     </Page>
   );
