@@ -268,6 +268,46 @@ describe.runIf(reachable)("access", () => {
       expect((await saved({ postId })).status).toBe("pending_approval");
     });
 
+    it("doesn't let a writer change the alt text under an approval", async () => {
+      const [media] = await db
+        .insert(schema.media)
+        .values({ workspaceId: ws.a, fileName: `${crypto.randomUUID()}.png`, originalName: "x", mime: "image/png", sizeBytes: 1 })
+        .returning();
+      const alt = async () => (await db.select().from(schema.media).where(eq(schema.media.mediaId, media.mediaId)))[0].altText;
+      me = users.writer;
+      const { postId } = await saved({ parts: [{ text: "hi", mediaIds: [media.mediaId] }] });
+      const seen = await version(postId);
+      expect(await library.updateAltText(media.mediaId, "new")).toEqual({});
+      me = users.publisher;
+      // It changed after the approver looked, so they have to look again.
+      expect((await posts.approvePost(postId, seen)).error).toMatch(/changed/);
+      expect(await posts.approvePost(postId, await version(postId))).toEqual({});
+      me = users.writer;
+      expect((await library.updateAltText(media.mediaId, "sneaky")).error).toMatch(/approved post/);
+      expect(await alt()).toBe("new");
+      me = users.publisher;
+      expect(await library.updateAltText(media.mediaId, "fine")).toEqual({});
+      expect(await alt()).toBe("fine");
+    });
+
+    it("won't move a post that was approved while the writer was moving it", async () => {
+      me = users.writer;
+      const { postId } = await saved();
+      const before = (await load(postId))!.scheduledAt;
+      // Hold the row like an approval in progress, so the move waits behind it.
+      let moving: Promise<unknown>;
+      await db.transaction(async (tx) => {
+        await tx.update(schema.posts).set({ status: "scheduled" }).where(eq(schema.posts.postId, postId));
+        moving = posts.reschedulePost(postId, new Date(0).toISOString());
+        await vi.waitFor(async () => {
+          const [{ n }] = await tx.execute<{ n: number }>(sql`select count(*)::int as n from pg_locks where not granted`);
+          expect(n).toBeGreaterThan(0);
+        });
+      });
+      expect(await moving!).toMatchObject({ ok: false, error: expect.stringMatching(/changed/) });
+      expect((await load(postId))!.scheduledAt).toEqual(before);
+    });
+
     it("doesn't let a writer retry a failed post", async () => {
       me = users.publisher;
       const { postId } = await saved();

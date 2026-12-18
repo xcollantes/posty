@@ -14,6 +14,7 @@ import {
   loadMedia,
   MAX_ALT_TEXT,
   saveUpload,
+  setAltText,
   toItem,
   UPLOAD_GRANT_SECONDS,
   type MediaItem,
@@ -417,6 +418,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
       if (problems.length) return fail(problems.join("\n"));
       // Reason: approving is for a person who has looked at the post.
       const waiting = post.status === "pending_approval";
+      if (waiting && mode === "draft") return fail("This post is waiting for approval. Only a person can approve it or take it back, in Posty.");
       const at = scheduledAt ?? post.scheduledAt;
       const same = waiting && !at ? "now" : waiting || scheduledAt || post.status === "scheduled" ? "schedule" : "draft";
       const nextMode = mode ?? same;
@@ -613,8 +615,9 @@ function registerMediaTools(server: McpServer) {
       inputSchema: z.object({ mediaId: z.uuid(), altText: z.string().max(MAX_ALT_TEXT) }),
     },
     async ({ mediaId, altText: alt }) => {
-      const [row] = await db.update(schema.media).set({ altText: alt }).where(eq(schema.media.mediaId, mediaId)).returning();
-      return row ? json(mediaOut(toItem(row))) : fail("File not found");
+      // canPublish: MCP acts as an owner.
+      const { row, error } = await setAltText(mediaId, alt, true);
+      return row ? json(mediaOut(toItem(row))) : fail(error ?? "File not found");
     },
   );
 

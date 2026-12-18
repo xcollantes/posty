@@ -107,7 +107,11 @@ export function MediaGrid({ initial }: { initial: ComposerMedia[] }) {
                   placeholder="Alt text"
                   defaultValue={m.altText}
                   aria-label={`Alt text for ${m.originalName}`}
-                  onBlur={(e) => e.target.value !== m.altText && updateAltText(m.mediaId, e.target.value)}
+                  onBlur={async (e) => {
+                    if (e.target.value === m.altText) return;
+                    const res = await updateAltText(m.mediaId, e.target.value);
+                    if (res.error) window.alert(res.error);
+                  }}
                 />
               </div>
             </li>

@@ -293,8 +293,10 @@ function PartEditor({
             defaultValue={media[altFor].altText}
             onBlur={async (e) => {
               const altText = e.target.value;
-              await updateAltText(altFor, altText);
-              onMedia({ ...media[altFor], altText });
+              if (altText === media[altFor].altText) return;
+              const res = await updateAltText(altFor, altText);
+              if (res.error) window.alert(res.error);
+              else onMedia({ ...media[altFor], altText });
             }}
             autoFocus
           />

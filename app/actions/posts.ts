@@ -117,7 +117,14 @@ export async function reschedulePost(postId: string, iso: string): Promise<{ ok:
     .from(schema.postTargets)
     .where(and(eq(schema.postTargets.postId, postId), eq(schema.postTargets.status, "publishing")));
   if (busy.length) return { ok: false, error: "This post is publishing right now" };
-  await db.update(schema.posts).set({ scheduledAt: at, updatedAt: new Date() }).where(eq(schema.posts.postId, postId));
+  // Reason: the status is checked again here, so an approval that lands in
+  // between can't let a writer move a post that's now approved.
+  const moved = await db
+    .update(schema.posts)
+    .set({ scheduledAt: at, updatedAt: new Date() })
+    .where(and(eq(schema.posts.postId, postId), eq(schema.posts.status, post.status)))
+    .returning({ postId: schema.posts.postId });
+  if (!moved.length) return { ok: false, error: "This post just changed. Reload and try again." };
   // Reason: a post waiting to be finished by hand needs its reminder at the new time.
   await db
     .update(schema.postTargets)

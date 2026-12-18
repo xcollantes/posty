@@ -475,6 +475,7 @@ describe.runIf(reachable)("MCP tools", () => {
     await ok("edit_post", { postId, mode: "schedule", scheduledAt: future() });
     expect(await status()).toBe("pending_approval");
     await refused("publish_post", { postId }, /pending_approval/);
+    await refused("edit_post", { postId, mode: "draft" }, /Only a person/);
   });
 
   describe("media", () => {

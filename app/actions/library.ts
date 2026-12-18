@@ -17,7 +17,7 @@ import { createSession, destroySession, markStepUp, requireOwner, requireUser, r
 import { sign, unsign } from "@/lib/crypto";
 import { db, schema } from "@/lib/db";
 import { appUrl } from "@/lib/env";
-import { deleteMediaIfUnused, MAX_ALT_TEXT } from "@/lib/media";
+import { deleteMediaIfUnused, setAltText } from "@/lib/media";
 import { consumeSignInLink, findSignInLink, issueSignInLink, rp, SIGN_IN_LINK_DAYS } from "@/lib/passkeys";
 import { listWorkspaces, requireRow, requireWorkspace } from "@/lib/workspaces";
 
@@ -238,9 +238,11 @@ export async function logout() {
 
 // ---- Media ----
 
-export async function updateAltText(mediaId: string, altText: string) {
-  if (!(await requireRow("media", mediaId))) return;
-  await db.update(schema.media).set({ altText: altText.slice(0, MAX_ALT_TEXT) }).where(eq(schema.media.mediaId, mediaId));
+export async function updateAltText(mediaId: string, altText: string): Promise<{ error?: string }> {
+  const access = await requireRow("media", mediaId);
+  if (!access) return { error: "File not found" };
+  const { error } = await setAltText(mediaId, altText, access.canPublish);
+  return { error };
 }
 
 export async function deleteMedia(mediaId: string): Promise<{ error?: string }> {
