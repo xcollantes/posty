@@ -10,6 +10,8 @@ import {
   FANVUE_OPTIONS,
   fanvueErrors,
   FIRST_COMMENT,
+  GOOGLE_BUSINESS_OPTIONS,
+  googleBusinessErrors,
   listOf,
   TELEGRAM_OPTIONS,
   telegramErrors,
@@ -26,6 +28,7 @@ export const NETWORK_IDS = [
   "linkedin",
   "pinterest",
   "youtube",
+  "googlebusiness",
   "tiktok",
   "deviantart",
   "fanvue",
@@ -237,6 +240,26 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
         ],
       },
     ],
+  },
+  googlebusiness: {
+    id: "googlebusiness",
+    label: "Google Business Profile",
+    // ponytail: Google's API docs give no text limit and no photo count. 1,500
+    // is the limit known from its own editor, and one photo is cautious.
+    maxChars: 1500,
+    count: codePoints,
+    maxImages: 1,
+    // Reason: the docs only show photos in posts.
+    maxVideos: 0,
+    mixedMedia: false,
+    requiresMedia: "none",
+    // Converted to JPEG before posting.
+    imageMimes: ["image/jpeg", "image/png", "image/webp"],
+    threads: false,
+    firstComment: false,
+    connectKind: "oauth",
+    options: GOOGLE_BUSINESS_OPTIONS,
+    warning: "Google has to approve your project for the Business Profile APIs before you can connect.",
   },
   tiktok: {
     id: "tiktok",
@@ -476,6 +499,7 @@ export const CREDENTIALS = {
     },
   ],
   youtube: appKeys(),
+  googlebusiness: appKeys(),
   tiktok: appKeys("Client key"),
   deviantart: appKeys("client_id", "client_secret"),
   fanvue: appKeys(),
@@ -616,6 +640,7 @@ export function validatePart(
   if (id === "deviantart") errors.push(...deviantArtErrors(options, meta));
   if (id === "fanvue") errors.push(...fanvueErrors(options, part.media, at));
   if (id === "patreon") errors.push(...patreonErrors(options, meta));
+  if (id === "googlebusiness") errors.push(...googleBusinessErrors(options, part.media));
   if (id === "discord") errors.push(...discordErrors(options, part.media));
   if (id === "telegram") errors.push(...telegramErrors(part.text, part.media));
   if (id === "x" && first) errors.push(...xErrors(options, part.media));

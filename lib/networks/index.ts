@@ -5,6 +5,7 @@ import { deviantart } from "./deviantart";
 import { discord } from "./discord";
 import { facebook } from "./facebook";
 import { fanvue } from "./fanvue";
+import { googlebusiness } from "./googlebusiness";
 import { instagram } from "./instagram";
 import { linkedin } from "./linkedin";
 import { mastodon } from "./mastodon";
@@ -25,6 +26,7 @@ export const networks: Record<NetworkId, Network> = {
   linkedin,
   pinterest,
   youtube,
+  googlebusiness,
   tiktok,
   deviantart,
   fanvue,

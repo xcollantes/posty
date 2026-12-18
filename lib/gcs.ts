@@ -3,13 +3,14 @@ import { Storage } from "@google-cloud/storage";
 import type { MediaItem } from "@/lib/media";
 import { getCredential } from "@/lib/vault";
 
-// Reason: Meta fetches the file while creating the container, within minutes.
+// Reason: Meta and Google fetch the file while creating the post, within minutes.
 const SIGNED_URL_TTL_MS = 60 * 60 * 1000;
 
 type GcsCreds = { bucket: string; clientEmail: string; privateKey: string };
 
 /**
- * A URL Meta (Instagram, Threads, Facebook video) can fetch the file from.
+ * A URL the network (Instagram, Threads, Facebook video, Google Business
+ * Profile) can fetch the file from.
  * When the workspace has a media bucket set (Accounts → Media bucket), the
  * file is copied to that private bucket and a short-lived signed URL is
  * returned, so nothing on the host is public. Otherwise it falls back to the

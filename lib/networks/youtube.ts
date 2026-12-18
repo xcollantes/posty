@@ -1,28 +1,15 @@
-// YouTube Data API v3. The Google OAuth consent screen must be "In
-// production": in "Testing", refresh tokens expire after 7 days.
+// YouTube Data API v3.
 import { open } from "node:fs/promises";
 import type { MediaItem } from "@/lib/media";
-import { appCreds } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
-import { fetchJson, NetworkError, request, secondsFromNow, sleep, url } from "./http";
+import { googleAuthorize, googleExchange, googleRefresh } from "./google";
+import { fetchJson, NetworkError, request, sleep, url } from "./http";
 import type { Network } from "./types";
 
 const SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
-const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API = "https://www.googleapis.com/youtube/v3";
 const CHUNK = 8 * 1024 * 1024; // must be a multiple of 256 KiB
 const MAX_RESUMES = 3;
-
-type Token = { access_token: string; expires_in?: number; refresh_token?: string };
-
-async function token(form: Record<string, string>): Promise<Token> {
-  return fetchJson<Token>(TOKEN_URL, { method: "POST", form }).catch((err) => {
-    if (err instanceof NetworkError && err.message.includes("invalid_grant")) {
-      throw new NetworkError("Google revoked the YouTube login; reconnect the account", err.status, false, true);
-    }
-    throw err;
-  });
-}
 
 /**
  * PUT the file to a resumable session in 8 MiB chunks. 308 = keep going.
@@ -83,56 +70,24 @@ export const youtube: Network = {
   info: NETWORKS.youtube,
   connect: {
     kind: "oauth",
-    async authorize(ctx) {
-      return {
-        url: url("https://accounts.google.com/o/oauth2/v2/auth", {
-          client_id: (await appCreds(ctx.workspaceId, "youtube")).clientId,
-          redirect_uri: ctx.redirectUri,
-          response_type: "code",
-          scope: SCOPES,
-          access_type: "offline",
-          prompt: "select_account consent", // chooser, so a 2nd Google account can be added
-          include_granted_scopes: "true",
-          state: ctx.state,
-        }),
-      };
-    },
+    authorize: (ctx) => googleAuthorize("youtube", SCOPES, ctx),
     async exchange(ctx) {
-      const { clientId, clientSecret } = await appCreds(ctx.workspaceId, "youtube");
-      const t = await token({
-        code: ctx.code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: ctx.redirectUri,
-        grant_type: "authorization_code",
-      });
+      const tokens = await googleExchange("youtube", ctx);
       const { items = [] } = await fetchJson<{ items?: Channel[] }>(url(`${API}/channels`, { part: "snippet", mine: "true" }), {
-        bearer: t.access_token,
+        bearer: tokens.accessToken,
       });
       if (!items.length) throw new NetworkError("This Google account has no YouTube channel. Create one on youtube.com, then connect again.");
       return items.map((c) => ({
+        ...tokens,
         providerAccountId: c.id,
         name: c.snippet.title,
         username: c.snippet.customUrl ?? null,
         avatarUrl: c.snippet.thumbnails?.default?.url,
-        accessToken: t.access_token,
-        refreshToken: t.refresh_token,
-        expiresAt: secondsFromNow(t.expires_in),
       }));
     },
   },
 
-  async refresh(acct) {
-    const { clientId, clientSecret } = await appCreds(acct.workspaceId, "youtube");
-    const t = await token({
-      grant_type: "refresh_token",
-      refresh_token: acct.refreshToken ?? "",
-      client_id: clientId,
-      client_secret: clientSecret,
-    });
-    // Google usually doesn't send a new refresh token: undefined keeps the old one.
-    return { accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: secondsFromNow(t.expires_in) };
-  },
+  refresh: (acct) => googleRefresh("youtube", acct),
 
   async publish(acct, part, ctx) {
     const video = part.media.find((m) => m.kind === "video");
