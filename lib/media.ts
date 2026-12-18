@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { createWriteStream, openAsBlob } from "node:fs";
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -303,16 +304,26 @@ export async function deleteMediaFiles(fileName: string) {
 }
 
 /**
- * Instagram only accepts JPEG. Returns the item unchanged when it already
- * is one, otherwise a cached <uuid>.ig.jpg sibling.
+ * For networks that fetch a JPEG by URL. Returns the item unchanged when it
+ * already is one that fits, otherwise a cached <uuid>.ig.jpg sibling.
  */
-export async function asJpeg(item: MediaItem): Promise<MediaItem> {
-  if (item.kind !== "image" || item.mime === "image/jpeg") return item;
+export async function asJpeg(item: MediaItem, maxBytes = Infinity): Promise<MediaItem> {
+  if (item.kind !== "image" || (item.mime === "image/jpeg" && item.sizeBytes <= maxBytes)) return item;
   const fileName = `${item.mediaId}.ig.jpg`;
   const out = mediaPath(fileName);
-  const exists = await stat(out).then(() => true, () => false);
-  if (!exists) {
-    await sharp(item.path).rotate().flatten({ background: "#ffffff" }).jpeg({ quality: 90 }).toFile(out);
+  const cached = await stat(out).catch(() => null);
+  if (!cached || cached.size > maxBytes) {
+    let data = await sharp(item.path).rotate().flatten({ background: "#ffffff" }).jpeg({ quality: 90 }).toBuffer();
+    if (data.length > maxBytes) {
+      // An endless size, so fitImage can't hand back the original.
+      const smaller = await fitImage({ ...item, sizeBytes: Infinity }, maxBytes);
+      if (!smaller) throw new Error("An image is too big, even after shrinking it");
+      data = Buffer.from(await smaller.arrayBuffer());
+    }
+    // Reason: another post may be sending the old copy right now.
+    const tmp = `${out}.${randomUUID()}.part`;
+    await writeFile(tmp, data);
+    await rename(tmp, out);
   }
   const { size } = await stat(out);
   return { ...item, mime: "image/jpeg", path: out, url: publicMediaUrl(fileName), sizeBytes: size };
