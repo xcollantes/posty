@@ -1,7 +1,7 @@
 import { openAsBlob } from "node:fs";
 import sharp from "sharp";
 import { fitImage, type MediaItem } from "@/lib/media";
-import { fetchOpenGraph } from "@/lib/og";
+import { fetchCardImage, fetchOpenGraph } from "@/lib/og";
 import { decryptFor, encryptFor, tokenAad } from "@/lib/vault";
 import { NETWORKS } from "./catalog";
 import { fetchJson, NetworkError, pollUntil } from "./http";
@@ -159,9 +159,9 @@ async function buildEmbed(acct: Account, pds: string, part: Part): Promise<Recor
   if (!og) return undefined;
   let thumb: Blob | undefined;
   if (og.image) {
-    const img = await fetch(og.image, { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.arrayBuffer() : null), () => null);
+    const img = await fetchCardImage(og.image);
     if (img) {
-      const data = await sharp(Buffer.from(img)).resize(1200, 1200, { fit: "inside" }).jpeg({ quality: 75 }).toBuffer().catch(() => null);
+      const data = await sharp(img).resize(1200, 1200, { fit: "inside" }).jpeg({ quality: 75 }).toBuffer().catch(() => null);
       if (data && data.length < MAX_IMAGE_BYTES) thumb = await uploadBlob(pds, acct.accessToken, data, "image/jpeg");
     }
   }

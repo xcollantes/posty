@@ -1,7 +1,8 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fetchRemote, isPublicIp } from "@/lib/fetch-remote";
+import { fetchRemote, isPublicIp, readUpTo } from "@/lib/fetch-remote";
+import { fetchCardImage, fetchOpenGraph } from "@/lib/og";
 
 describe("isPublicIp", () => {
   it.each([
@@ -41,9 +42,15 @@ describe("isPublicIp", () => {
 describe("fetchRemote", () => {
   let server: http.Server;
   let base: string;
+  const hits: string[] = [];
 
   beforeAll(async () => {
     server = http.createServer((req, res) => {
+      hits.push(req.url ?? "");
+      if (req.url === "/page") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        return void res.end('<title>T</title><meta property="og:title" content="Caf\u00e9 &amp; bar"><meta property="og:image" content="/pic.png">');
+      }
       if (req.url === "/file%20name.png") return void res.end("bytes");
       if (req.url === "/to-file") return void res.writeHead(302, { Location: "/file%20name.png" }).end();
       if (req.url === "/to-ipv6") return void res.writeHead(302, { Location: "http://[::1]/x" }).end();
@@ -105,5 +112,28 @@ describe("fetchRemote", () => {
   it("gives up on redirect loops and reports HTTP errors", async () => {
     await expect(fetchRemote(`${base}/loop`, { allow: onlyLoopback })).rejects.toThrow(/Too many redirects/);
     await expect(fetchRemote(`${base}/missing`, { allow: onlyLoopback })).rejects.toThrow(/HTTP 404/);
+  });
+
+  it("readUpTo stops at the limit, even when the server never ends", async () => {
+    const { body } = await fetchRemote(`${base}/drip`, { allow: onlyLoopback });
+    expect((await readUpTo(body, 5)).toString()).toBe("first");
+  });
+
+  it("builds a link card from a page", async () => {
+    expect(await fetchOpenGraph(`${base}/page`, { allow: onlyLoopback })).toEqual({
+      url: `${base}/page`,
+      title: "Caf\u00e9 & bar",
+      description: "",
+      image: `${base}/pic.png`,
+    });
+  });
+
+  it("never asks an internal host for a link card or its image", async () => {
+    hits.length = 0;
+    expect(await fetchOpenGraph(`${base}/page`)).toBeNull();
+    expect(await fetchCardImage(`${base}/pic.png`)).toBeNull();
+    expect(hits).toEqual([]);
+    // A redirect from an allowed host to one that isn't.
+    expect(await fetchOpenGraph(`${base}/to-ipv6`, { allow: onlyLoopback })).toBeNull();
   });
 });
