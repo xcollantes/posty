@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { asc, eq, sql } from "drizzle-orm";
 import { Trash2 } from "lucide-react";
 import {
+  createMcpToken,
   createUser,
   deletePasskey,
   deleteUser,
   newSignInLink,
+  revokeMcpToken,
   saveUserAccess,
   updateProfile,
 } from "@/app/actions/library";
@@ -64,7 +66,7 @@ export default async function SettingsPage() {
                     action={deletePasskey.bind(null, p.passkeyId)}
                     label={<Trash2 className="size-4" />}
                     title="Remove passkey"
-                    confirm="Remove this passkey? The device that holds it can no longer sign in."
+                    confirm="Remove this passkey? You're signed out everywhere else, and your MCP tokens stop working."
                     className="icon-btn icon-btn-danger"
                   />
                 )}
@@ -76,6 +78,7 @@ export default async function SettingsPage() {
           </div>
         </Card>
 
+        <McpTokens me={me} />
         {me.role === "owner" && <OwnerSettings me={me} />}
       </div>
       <p className="hint mt-6">
@@ -85,6 +88,89 @@ export default async function SettingsPage() {
         </a>
       </p>
     </Page>
+  );
+}
+
+async function McpTokens({ me }: { me: CurrentUser }) {
+  const { mcpTokens, users } = schema;
+  const [workspaces, tokens] = await Promise.all([
+    listWorkspaces(),
+    db
+      // Named columns, so the hash stays on the server.
+      .select({
+        mcpTokenId: mcpTokens.mcpTokenId,
+        name: mcpTokens.name,
+        workspaceId: mcpTokens.workspaceId,
+        isDraftsOnly: mcpTokens.isDraftsOnly,
+        lastUsedAt: mcpTokens.lastUsedAt,
+        userId: mcpTokens.userId,
+        email: users.email,
+      })
+      .from(mcpTokens)
+      .innerJoin(users, eq(users.userId, mcpTokens.userId))
+      .where(me.role === "owner" ? undefined : eq(mcpTokens.userId, me.userId))
+      .orderBy(asc(mcpTokens.createdAt)),
+  ]);
+  const nameOf = new Map(workspaces.map((w) => [w.workspaceId, w.name]));
+  const when = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: me.timezone });
+  return (
+    <Card
+      title="MCP tokens"
+      hint="Let Claude, or another MCP client, work in one workspace as you. README.md has the setup."
+      flush
+    >
+      {me.role === "owner" && process.env.MCP_TOKEN && (
+        <p className="border-b border-line px-5 py-3 text-sm text-danger">
+          MCP_TOKEN in .env still works, for every workspace. Make tokens here for what uses it, then delete it: the next
+          version ignores it.
+        </p>
+      )}
+      <ul className="divide-y divide-line">
+        {tokens.map((t) => (
+          <li key={t.mcpTokenId} className="flex items-center gap-3 px-5 py-3">
+            <div className="min-w-0 flex-1 text-sm">
+              <p className="truncate font-semibold">{t.name}</p>
+              <p className="text-muted">
+                {nameOf.get(t.workspaceId) ?? "A workspace you've left"}
+                {t.isDraftsOnly && ", drafts only"}
+                {t.userId !== me.userId && `, by ${t.email}`}.{" "}
+                {t.lastUsedAt ? `Last used ${when.format(t.lastUsedAt)}` : "Never used"}
+              </p>
+            </div>
+            <ActionButton
+              action={revokeMcpToken.bind(null, t.mcpTokenId)}
+              label={<Trash2 className="size-4" />}
+              title={`Revoke ${t.name}`}
+              confirm={`Revoke "${t.name}"? Anything using it stops working right away.`}
+              className="icon-btn icon-btn-danger"
+              stepUp
+            />
+          </li>
+        ))}
+      </ul>
+      <div className="border-t border-line px-5 py-4">
+        <ActionForm action={createMcpToken} submitLabel="Create token" className="space-y-4" stepUp>
+          <label className="block text-sm font-semibold">
+            Name
+            <input name="name" maxLength={100} placeholder="Claude on my laptop" className="input mt-1.5" required />
+          </label>
+          <label className="block text-sm font-semibold">
+            Workspace
+            <select name="workspaceId" className="input mt-1.5">
+              {workspaces.map((w) => (
+                <option key={w.workspaceId} value={w.workspaceId}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" name="isDraftsOnly" />
+            Drafts only <span className="font-normal text-muted">(can&apos;t schedule or publish)</span>
+          </label>
+        </ActionForm>
+      </div>
+    </Card>
   );
 }
 
