@@ -1,12 +1,12 @@
-# Media bucket for Instagram, Threads and Facebook video
+# Media bucket for Instagram, Threads, Facebook video and Google
 
-Instagram, Threads and Facebook video don't accept uploads: Meta downloads
-each file from a URL you give it. Posty's host isn't public, so at publish
-time the worker copies the file to a private Google Cloud Storage bucket and
-hands Meta a signed URL that expires after an hour. A lifecycle rule deletes
-the copies after a day.
+Instagram, Threads, Facebook video and Google Business Profile don't accept
+uploads: Meta or Google downloads each file from a URL you give it. Posty's
+host isn't public, so at publish time the worker copies the file to a private
+Google Cloud Storage bucket and hands over a signed URL that expires after an
+hour. A lifecycle rule deletes the copies after a day.
 
-Skip this page if you don't post to those three. Facebook photos are
+Skip this page if you don't post to those four. Facebook photos are
 uploaded directly and don't need it. Each workspace has its own bucket and
 key, so each company's files stay in its own Google Cloud project.
 
@@ -53,7 +53,7 @@ echo "Bucket: $BUCKET"
 3. Delete `gcs-key.json`: `rm gcs-key.json`.
 
 Repeat with another bucket and key for each workspace that posts media to
-Meta. A workspace without one hands Meta `PUBLIC_MEDIA_URL` links instead.
+them. A workspace without one hands over `PUBLIC_MEDIA_URL` links instead.
 
 ## 3. Check it
 
