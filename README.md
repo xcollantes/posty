@@ -17,7 +17,12 @@ Instagram preview](docs/images/composer.png)
 - **Calendar**: month and week views. Drag a post to move it, or click a day
   to write a post for it. Tags color-code each post.
 - **Queue**: set weekly time slots once, then click *Add to queue* and Posty
-  picks the next free one.
+  picks the next free one. Once there are enough numbers, the Queue page
+  suggests the hours your posts did best.
+- **Repeat** a post every day, week or month. When one is due, the next is
+  added to Scheduled, so you can edit or delete it like any other.
+- **Import a CSV** of posts from the Posts page, as drafts or scheduled.
+- **Analytics** for any dates, charted and exportable as CSV.
 - **Post now, schedule or save a draft**, then find everything under
   Scheduled, Drafts, Published and Failed.
 
@@ -483,7 +488,9 @@ docker compose
 | `lib/posts.ts`                  | save a post (shared by the composer and MCP)             |
 | `lib/ideas.ts`                  | the Ideas board                                          |
 | `lib/workspaces.ts`             | which workspace this browser has open                    |
-| `lib/analytics.ts`              | metrics queries and totals                               |
+| `lib/repeat.ts`                 | when a repeating post goes out next                      |
+| `lib/import-posts.ts`           | CSV import                                               |
+| `lib/analytics.ts`              | metrics queries, totals, charts and best times           |
 | `lib/fetch-remote.ts`           | download a URL without reaching internal addresses       |
 | `lib/mcp.ts`, `app/api/mcp/`    | MCP tools and endpoint for LLM clients                   |
 | `components/composer/`          | the post editor                                          |
