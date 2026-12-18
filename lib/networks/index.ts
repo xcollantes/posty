@@ -2,6 +2,7 @@ import type { NetworkId } from "./catalog";
 import type { Network } from "./types";
 import { bluesky } from "./bluesky";
 import { deviantart } from "./deviantart";
+import { discord } from "./discord";
 import { facebook } from "./facebook";
 import { fanvue } from "./fanvue";
 import { instagram } from "./instagram";
@@ -31,6 +32,7 @@ export const networks: Record<NetworkId, Network> = {
   bluesky,
   mastodon,
   telegram,
+  discord,
   xenforo,
 };
 

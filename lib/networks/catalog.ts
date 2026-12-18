@@ -5,6 +5,8 @@ import { codePoints, countWithUrls, graphemes, threadsCount, utf8Bytes } from "@
 import {
   DEVIANTART_OPTIONS,
   deviantArtErrors,
+  DISCORD_OPTIONS,
+  discordErrors,
   FANVUE_OPTIONS,
   fanvueErrors,
   FIRST_COMMENT,
@@ -31,6 +33,7 @@ export const NETWORK_IDS = [
   "bluesky",
   "mastodon",
   "telegram",
+  "discord",
   "xenforo",
 ] as const;
 export type NetworkId = (typeof NETWORK_IDS)[number];
@@ -389,6 +392,23 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
     options: TELEGRAM_OPTIONS,
     warning: "Text with photos or videos can be 1,024 characters. Videos can be 50 MB.",
   },
+  discord: {
+    id: "discord",
+    label: "Discord",
+    maxChars: 2000,
+    // Reason: UTF-16 units, as for Telegram, so a post is never over the limit.
+    count: (text) => text.length,
+    maxImages: 10,
+    maxVideos: 10,
+    mixedMedia: true,
+    requiresMedia: "none",
+    imageMimes: IMG,
+    threads: false,
+    firstComment: false,
+    connectKind: "form",
+    options: DISCORD_OPTIONS,
+    warning: "Each file can be 20 MB, or more on servers with boosts.",
+  },
   xenforo: {
     id: "xenforo",
     label: "XenForo forum",
@@ -596,6 +616,7 @@ export function validatePart(
   if (id === "deviantart") errors.push(...deviantArtErrors(options, meta));
   if (id === "fanvue") errors.push(...fanvueErrors(options, part.media, at));
   if (id === "patreon") errors.push(...patreonErrors(options, meta));
+  if (id === "discord") errors.push(...discordErrors(options, part.media));
   if (id === "telegram") errors.push(...telegramErrors(part.text, part.media));
   if (id === "x" && first) errors.push(...xErrors(options, part.media));
   return [...new Set(errors)];
