@@ -140,13 +140,13 @@ export const telegram: Network = {
   connect: {
     kind: "form",
     fields: [
-      { name: "token", label: "Bot token", type: "password", help: "From @BotFather. Then add the bot to your channel as an admin who can post." },
+      { name: "token", label: "Bot token", type: "password", help: "Get the token from @BotFather, then add the bot to your channel as an admin who can post." },
       {
         name: "chat",
         label: "Channel or group",
         type: "text",
         placeholder: "@mychannel",
-        help: "For a private one, paste the link to any message in it.",
+        help: "For a private channel, paste the link to any message in it.",
       },
     ],
     async verify(input) {
