@@ -10,7 +10,12 @@ process.env.APP_URL = "https://posty.example.ts.net";
 
 let sessionToken: string | undefined;
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => (sessionToken ? { value: sessionToken } : undefined) }),
+  cookies: async () => ({
+    get: () => (sessionToken ? { value: sessionToken } : undefined),
+    set: (_name: string, value: string) => {
+      sessionToken = value;
+    },
+  }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
@@ -149,6 +154,19 @@ describe.runIf(reachable)("step-up", () => {
     sessionToken = undefined;
     await db.delete(schema.workspaces).where(eq(schema.workspaces.workspaceId, workspaceId));
     await db.delete(schema.users).where(eq(schema.users.userId, userId));
+  });
+
+  it("revokes MCP tokens and other sessions when a passkey is removed", async () => {
+    const { deletePasskey } = await import("@/app/actions/library");
+    const { authenticate, createToken } = await import("@/lib/mcp-tokens");
+    const header = `Bearer ${await createToken({ userId, workspaceId, name: "t", isDraftsOnly: false })}`;
+    const old = sha256(sessionToken!);
+    const lost = crypto.randomUUID();
+    await db.insert(schema.passkeys).values([lost, crypto.randomUUID()].map((passkeyId) => ({ passkeyId, userId, publicKey: "x" })));
+    expect((await authenticate(header))?.user.userId).toBe(userId);
+    await deletePasskey(lost);
+    expect(await authenticate(header)).toBeNull();
+    expect(await db.select().from(schema.sessions).where(eq(schema.sessions.sessionId, old))).toEqual([]);
   });
 
   it("refuses credential changes without a passkey check in the last 5 minutes", async () => {

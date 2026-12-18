@@ -115,7 +115,8 @@ export default async function EditPostPage({ params }: PageProps<"/compose/[post
             {history.map((h) => (
               <li key={h.activityEventId}>
                 <span className="font-semibold">{h.name ?? "Someone removed"}</span>{" "}
-                {ACTIVITY[h.action as keyof typeof ACTIVITY] ?? h.action}{" "}
+                {ACTIVITY[h.action as keyof typeof ACTIVITY] ?? h.action}
+                {h.via && ` through MCP (${h.via})`}{" "}
                 <span className="text-muted">{when.format(h.createdAt)}</span>
               </li>
             ))}

@@ -552,7 +552,7 @@ describe.runIf(reachable)("MCP tools", () => {
     it("needs some content, and known ids", async () => {
       await refused("create_idea", {}, /title, some text or a file/);
       await refused("create_idea", { title: "mcp-test", mediaIds: [crypto.randomUUID()] }, /Unknown media/);
-      await refused("create_idea", { title: "mcp-test", ideaGroupId: crypto.randomUUID() }, /Unknown idea group/);
+      await refused("create_idea", { title: "mcp-test", ideaGroupId: crypto.randomUUID() }, /Idea group not found/);
       await refused("update_idea", { ideaId: crypto.randomUUID(), title: "x" }, /not found/);
     });
 

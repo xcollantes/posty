@@ -3,7 +3,9 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte, type SQL } from "drizzle-orm";
 import * as z from "zod";
 import { publishedWithMetrics, sumTotals, totalsByNetwork } from "@/lib/analytics";
-import type { CurrentUser } from "@/lib/auth";
+import { accessTo, rowAccess, type RowKind } from "@/lib/access";
+import { logActivity } from "@/lib/activity";
+import type { Actor } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { appUrl } from "@/lib/env";
 import { fetchRemote } from "@/lib/fetch-remote";
@@ -19,6 +21,7 @@ import {
   UPLOAD_GRANT_SECONDS,
   type MediaItem,
 } from "@/lib/media";
+import type { McpScope } from "@/lib/mcp-tokens";
 import {
   maxCharsFor,
   NETWORK_IDS,
@@ -158,8 +161,125 @@ async function hydratePosts(posts: (typeof schema.posts.$inferSelect)[], include
   }));
 }
 
-function registerPostTools(server: McpServer, user: CurrentUser) {
+/** Arguments that name a row, and what to call that row. */
+const ROW_ARGS: Record<string, [RowKind, string]> = {
+  postId: ["post", "Post"],
+  mediaId: ["media", "File"],
+  snippetId: ["snippet", "Snippet"],
+  queueSlotId: ["queueSlot", "Queue slot"],
+  ideaId: ["idea", "Idea"],
+  ideaGroupId: ["ideaGroup", "Idea group"],
+};
+// savePostAs logs these itself, with what became of the post.
+const LOGGED_BY_SAVE = new Set(["create_post", "edit_post", "publish_post"]);
+const LOG_AS: Record<string, string> = { retry_post: "retry", delete_post: "delete" };
+
+/**
+ * Put one check in front of every tool: the workspace and rows it names must be
+ * ones this token can reach. Changes are logged after they succeed. It wraps
+ * registerTool so a new tool can't be added without it.
+ */
+function guardTools(server: McpServer, user: Actor, scope: McpScope) {
+  type Args = Record<string, unknown>;
+  type Handler = (...params: unknown[]) => Promise<{ isError?: boolean }>;
+  type Config = { inputSchema?: unknown; annotations?: { readOnlyHint?: boolean } };
+  const register = server.registerTool.bind(server) as (name: string, config: Config, handler: Handler) => unknown;
+  const canReach = async (workspaceId: string) =>
+    scope.workspaceId ? scope.workspaceId === workspaceId : Boolean(await accessTo(user, workspaceId));
+
+  const guarded = (name: string, config: Config, handler: Handler) =>
+    register(name, config, async (...params) => {
+      // Without an input schema, the first parameter is the request's context.
+      const args = (config.inputSchema ? params[0] : {}) as Args;
+      const isWrite = !config.annotations?.readOnlyHint;
+      let workspaceId = typeof args.workspaceId === "string" ? args.workspaceId : null;
+      if (workspaceId && !(await canReach(workspaceId))) return fail("This token can't use that workspace. Call list_workspaces.");
+      for (const [key, [kind, label]] of Object.entries(ROW_ARGS)) {
+        const id = args[key];
+        if (typeof id !== "string") continue;
+        const row = await rowAccess(user, kind, id);
+        if (!row || !(await canReach(row.workspaceId))) return fail(`${label} not found`);
+        workspaceId ??= row.workspaceId;
+      }
+      if (scope.isDraftsOnly && isWrite && typeof args.postId === "string") {
+        const post = await loadPost(args.postId);
+        if (post?.status !== "draft") return fail(`This token can only change drafts, and this post is ${post?.status}.`);
+      }
+      const result = await handler(...params);
+      if (isWrite && workspaceId && !result.isError && !LOGGED_BY_SAVE.has(name)) {
+        const postId = typeof args.postId === "string" ? args.postId : null;
+        await logActivity({ workspaceId, userId: user.userId, via: user.via, action: LOG_AS[name] ?? name, postId });
+      }
+      return result;
+    });
+  server.registerTool = guarded as unknown as McpServer["registerTool"];
+}
+
+type Save = (input: SavePostInput) => Promise<ReturnType<typeof json> | ReturnType<typeof fail>>;
+
+/** What puts posts in front of people right away. Drafts-only tokens don't get these. */
+function registerPublishTools(server: McpServer, user: Actor, save: Save) {
+  server.registerTool(
+    "publish_post",
+    {
+      description:
+        "Send a draft or scheduled post to its accounts now. This goes live on the networks and can't be undone from " +
+        "here. Only use it when the user asked to post now. The worker picks it up within seconds: check with get_post. " +
+        "Accounts on networks with no posting API (Patreon) only get a reminder for the user to finish it there.",
+      inputSchema: z.object({ postId: z.uuid() }),
+      annotations: { ...DESTRUCTIVE, openWorldHint: true },
+    },
+    async ({ postId }) => {
+      const post = await loadPost(postId);
+      if (!post) return fail("Post not found");
+      if (post.status !== "draft" && post.status !== "scheduled") {
+        return fail(`This post is ${post.status}. Only drafts and scheduled posts can be published; use retry_post for failed ones.`);
+      }
+      return save({ workspaceId: post.workspaceId, postId, parts: post.parts, targets: post.targets, tagIds: post.tagIds, mode: "now" });
+    },
+  );
+
+  server.registerTool(
+    "retry_post",
+    {
+      description:
+        "Send a failed post again now, to the accounts that failed. Accounts it already reached are left alone. This " +
+        "goes live on the networks.",
+      inputSchema: z.object({ postId: z.uuid() }),
+      annotations: { ...DESTRUCTIVE, openWorldHint: true },
+    },
+    async ({ postId }) => {
+      if (!(await rowAccess(user, "post", postId))?.canPublish) {
+        return fail("This user can't publish. Use edit_post to send the post for approval again.");
+      }
+      const halfDone = await db
+        .select({ url: schema.postTargets.url })
+        .from(schema.postTargets)
+        .where(
+          and(
+            eq(schema.postTargets.postId, postId),
+            eq(schema.postTargets.status, "failed"),
+            isNotNull(schema.postTargets.providerPostId),
+          ),
+        );
+      // Reason: this re-runs the thread from the top. A person can check the network first; a model can't.
+      if (halfDone.length) {
+        return fail(
+          `Part of this post is already live (${halfDone.map((t) => t.url).join(", ")}), so retrying could post it twice. ` +
+            "Ask the user to check the network and use Retry in the Posty UI.",
+        );
+      }
+      const { error } = await retryFailedTargets(postId);
+      return error ? fail(error) : json({ postId, status: "scheduled" });
+    },
+  );
+}
+
+function registerPostTools(server: McpServer, user: Actor, scope: McpScope) {
+  const modes = z.enum(scope.isDraftsOnly ? ["draft"] : ["draft", "schedule", "queue"]).optional();
+
   async function save(input: SavePostInput) {
+    if (scope.isDraftsOnly && input.mode !== "draft") return fail("This token can only write drafts. Ask the user to schedule it in Posty.");
     const result = await savePostAs(user, input);
     if (!result.ok) return fail(result.error);
     // Reason: drafts skip validation, so say now what would stop them scheduling.
@@ -186,6 +306,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
         await db
           .select({ workspaceId: schema.workspaces.workspaceId, name: schema.workspaces.name })
           .from(schema.workspaces)
+          .where(scope.workspaceId ? eq(schema.workspaces.workspaceId, scope.workspaceId) : undefined)
           .orderBy(asc(schema.workspaces.name)),
       ),
   );
@@ -366,7 +487,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
         parts: z.array(part).min(1).optional(),
         targets: z.array(target).optional(),
         tags: tagNames.optional().describe("Tag names. New names are created"),
-        mode: z.enum(["draft", "schedule", "queue"]).optional(),
+        mode: modes,
         scheduledAt: iso.optional().describe("ISO 8601 with a UTC offset"),
         ideaId: z.uuid().optional(),
       }),
@@ -379,7 +500,8 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
       if (!content) return fail("Pass parts, or ideaId to use an idea's content");
       const problems = await targetProblems(targets ?? []);
       if (problems.length) return fail(problems.join("\n"));
-      const nextMode = mode ?? (scheduledAt ? "schedule" : "draft");
+      // With a drafts-only token, a time is just the plan for whoever schedules it.
+      const nextMode = mode ?? (scheduledAt && !scope.isDraftsOnly ? "schedule" : "draft");
       const problem = nextMode === "schedule" ? scheduleProblem(scheduledAt) : null;
       if (problem) return fail(problem);
       const result = await save({
@@ -407,7 +529,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
         parts: z.array(part).min(1).optional(),
         targets: z.array(target).optional(),
         tags: tagNames.optional(),
-        mode: z.enum(["draft", "schedule", "queue"]).optional(),
+        mode: modes,
         scheduledAt: iso.optional().describe("ISO 8601 with a UTC offset"),
       }),
     },
@@ -421,7 +543,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
       if (waiting && mode === "draft") return fail("This post is waiting for approval. Only a person can approve it or take it back, in Posty.");
       const at = scheduledAt ?? post.scheduledAt;
       const same = waiting && !at ? "now" : waiting || scheduledAt || post.status === "scheduled" ? "schedule" : "draft";
-      const nextMode = mode ?? same;
+      const nextMode = scope.isDraftsOnly ? "draft" : (mode ?? same);
       // Reason: checks a stored time too, or re-saving an overdue post would send it at once.
       const problem = nextMode === "schedule" ? scheduleProblem(at) : null;
       if (problem) return fail(problem);
@@ -438,57 +560,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
     },
   );
 
-  server.registerTool(
-    "publish_post",
-    {
-      description:
-        "Send a draft or scheduled post to its accounts now. This goes live on the networks and can't be undone from " +
-        "here. Only use it when the user asked to post now. The worker picks it up within seconds: check with get_post. " +
-        "Accounts on networks with no posting API (Patreon) only get a reminder for the user to finish it there.",
-      inputSchema: z.object({ postId: z.uuid() }),
-      annotations: { ...DESTRUCTIVE, openWorldHint: true },
-    },
-    async ({ postId }) => {
-      const post = await loadPost(postId);
-      if (!post) return fail("Post not found");
-      if (post.status !== "draft" && post.status !== "scheduled") {
-        return fail(`This post is ${post.status}. Only drafts and scheduled posts can be published; use retry_post for failed ones.`);
-      }
-      return save({ workspaceId: post.workspaceId, postId, parts: post.parts, targets: post.targets, tagIds: post.tagIds, mode: "now" });
-    },
-  );
-
-  server.registerTool(
-    "retry_post",
-    {
-      description:
-        "Send a failed post again now, to the accounts that failed. Accounts it already reached are left alone. This " +
-        "goes live on the networks.",
-      inputSchema: z.object({ postId: z.uuid() }),
-      annotations: { ...DESTRUCTIVE, openWorldHint: true },
-    },
-    async ({ postId }) => {
-      const halfDone = await db
-        .select({ url: schema.postTargets.url })
-        .from(schema.postTargets)
-        .where(
-          and(
-            eq(schema.postTargets.postId, postId),
-            eq(schema.postTargets.status, "failed"),
-            isNotNull(schema.postTargets.providerPostId),
-          ),
-        );
-      // Reason: this re-runs the thread from the top. A person can check the network first; a model can't.
-      if (halfDone.length) {
-        return fail(
-          `Part of this post is already live (${halfDone.map((t) => t.url).join(", ")}), so retrying could post it twice. ` +
-            "Ask the user to check the network and use Retry in the Posty UI.",
-        );
-      }
-      const { error } = await retryFailedTargets(postId);
-      return error ? fail(error) : json({ postId, status: "scheduled" });
-    },
-  );
+  if (!scope.isDraftsOnly) registerPublishTools(server, user, save);
 
   server.registerTool(
     "delete_post",
@@ -547,7 +619,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
   );
 }
 
-function registerMediaTools(server: McpServer) {
+function registerMediaTools(server: McpServer, user: Actor, scope: McpScope) {
   server.registerTool(
     "list_media",
     {
@@ -615,8 +687,9 @@ function registerMediaTools(server: McpServer) {
       inputSchema: z.object({ mediaId: z.uuid(), altText: z.string().max(MAX_ALT_TEXT) }),
     },
     async ({ mediaId, altText: alt }) => {
-      // canPublish: MCP acts as an owner.
-      const { row, error } = await setAltText(mediaId, alt, true);
+      // Reason: alt text goes out with the post, so this can change a scheduled one.
+      const canPublish = !scope.isDraftsOnly && Boolean((await rowAccess(user, "media", mediaId))?.canPublish);
+      const { row, error } = await setAltText(mediaId, alt, canPublish);
       return row ? json(mediaOut(toItem(row))) : fail(error ?? "File not found");
     },
   );
@@ -837,8 +910,8 @@ function registerLibraryTools(server: McpServer) {
   );
 }
 
-/** One MCP server per request, acting as `user`. */
-export function buildServer(user: CurrentUser): McpServer {
+/** One MCP server per request, acting as `user` within `scope`. */
+export function buildServer(user: Actor, scope: McpScope): McpServer {
   const server = new McpServer(
     { name: "posty", version: "0.2.0" },
     {
@@ -851,11 +924,13 @@ export function buildServer(user: CurrentUser): McpServer {
         "Times: scheduledAt is ISO 8601 with a UTC offset and must be in the future. Work out relative times like 'tomorrow' from list_accounts' now.",
         "One post can go to several accounts. Give an account its own parts when its network needs different text, such as X's shorter limit.",
         "Ideas are rough content on a board, and never publish. create_post with ideaId turns one into a post.",
+        ...(scope.isDraftsOnly ? ["This connection can only write drafts. The user schedules and publishes them in Posty."] : []),
       ].join("\n"),
     },
   );
-  registerPostTools(server, user);
-  registerMediaTools(server);
+  guardTools(server, user, scope);
+  registerPostTools(server, user, scope);
+  registerMediaTools(server, user, scope);
   registerLibraryTools(server);
   return server;
 }
