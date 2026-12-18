@@ -9,6 +9,7 @@ import { linkedin } from "./linkedin";
 import { mastodon } from "./mastodon";
 import { patreon } from "./patreon";
 import { pinterest } from "./pinterest";
+import { telegram } from "./telegram";
 import { threads } from "./threads";
 import { tiktok } from "./tiktok";
 import { x } from "./x";
@@ -29,6 +30,7 @@ export const networks: Record<NetworkId, Network> = {
   patreon,
   bluesky,
   mastodon,
+  telegram,
   xenforo,
 };
 

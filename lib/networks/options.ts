@@ -53,6 +53,24 @@ export const FIRST_COMMENT: OptionField = {
   help: "Posted as a reply/comment right after publishing.",
 };
 
+// ---------------------------------------------------------------- Telegram
+
+export const TELEGRAM_OPTIONS: OptionField[] = [
+  check("silent", "Send without a sound"),
+  check("noPreview", "Hide the link preview"),
+  check("spoiler", "Cover photos and videos until they're tapped"),
+  check("protect", "Block forwarding and saving"),
+];
+
+/** Rules the general limits don't cover. */
+export function telegramErrors(text: string, media: { kind: string; mime: string }[]): string[] {
+  const errors: string[] = [];
+  if (media.length && text.length > 1024) errors.push(`Telegram: ${text.length}/1024 characters with a photo or video`);
+  if (media.length > 10) errors.push("Telegram: at most 10 photos and videos together");
+  if (media.length > 1 && media.some((m) => m.mime === "image/gif")) errors.push("Telegram: a GIF has to be on its own");
+  return errors;
+}
+
 // ---------------------------------------------------------------- DeviantArt
 
 const COMMAS = "Separate several with commas.";
