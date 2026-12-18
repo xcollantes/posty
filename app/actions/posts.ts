@@ -2,11 +2,12 @@
 
 import { and, between, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { logActivity } from "@/lib/activity";
 import { requireUser } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { markTargetPosted } from "@/lib/publisher";
-import { deletePostChecked, retryFailedTargets, savePostAs, type ActionResult, type SavePostInput } from "@/lib/posts";
-import { activeWorkspaceId } from "@/lib/workspaces";
+import { approvePostAs, deletePostChecked, retryFailedTargets, savePostAs, type ActionResult, type SavePostInput } from "@/lib/posts";
+import { activeWorkspaceId, requireRow } from "@/lib/workspaces";
 
 export type { ActionResult, SavePostInput, TargetInput } from "@/lib/posts";
 
@@ -17,14 +18,25 @@ export async function savePost(input: SavePostInput): Promise<ActionResult> {
 }
 
 export async function deletePost(postId: string) {
-  await requireUser();
-  await deletePostChecked(postId);
+  const row = await requireRow("post", postId);
+  if (!row) return;
+  const { error } = await deletePostChecked(postId);
+  if (!error) await logActivity({ workspaceId: row.workspaceId, userId: row.user.userId, action: "delete", postId });
   revalidatePath("/", "layout");
+}
+
+/** Let a post waiting for approval go out. */
+export async function approvePost(postId: string, seenUpdatedAt: string): Promise<{ error?: string }> {
+  const result = await approvePostAs(await requireUser(), postId, seenUpdatedAt);
+  revalidatePath("/", "layout");
+  return result;
 }
 
 /** Copy a post (any status) into a new draft. */
 export async function duplicatePost(postId: string): Promise<string | null> {
-  const user = await requireUser();
+  const access = await requireRow("post", postId);
+  if (!access) return null;
+  const { user } = access;
   const [post] = await db.select().from(schema.posts).where(eq(schema.posts.postId, postId));
   if (!post) return null;
   // Reason: an account moved since is another company's now, so the copy doesn't target it.
@@ -68,25 +80,37 @@ export async function duplicatePost(postId: string): Promise<string | null> {
 
 /** Re-queue failed targets now. Published targets are left alone. */
 export async function retryPost(postId: string) {
-  await requireUser();
-  await retryFailedTargets(postId);
+  const row = await requireRow("post", postId);
+  if (!row?.canPublish) return;
+  const { error } = await retryFailedTargets(postId);
+  if (!error) await logActivity({ workspaceId: row.workspaceId, userId: row.user.userId, action: "retry", postId });
   revalidatePath("/", "layout");
 }
 
 /** Record a post you've finished on the network by hand. */
 export async function markPosted(postTargetId: string) {
   await requireUser();
+  const [target] = await db
+    .select({ postId: schema.postTargets.postId })
+    .from(schema.postTargets)
+    .where(eq(schema.postTargets.postTargetId, postTargetId));
+  if (!target || !(await requireRow("post", target.postId))) return;
   await markTargetPosted(postTargetId);
   revalidatePath("/", "layout");
 }
 
 export async function reschedulePost(postId: string, iso: string): Promise<{ ok: boolean; error?: string }> {
-  await requireUser();
+  const access = await requireRow("post", postId);
+  if (!access) return { ok: false, error: "Post not found" };
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return { ok: false, error: "Invalid date" };
   const [post] = await db.select().from(schema.posts).where(eq(schema.posts.postId, postId));
-  if (!post || !["draft", "scheduled"].includes(post.status)) {
+  if (!post || !["draft", "pending_approval", "scheduled"].includes(post.status)) {
     return { ok: false, error: "Only drafts and scheduled posts can be moved" };
+  }
+  // Reason: moving it to the past sends it now, which was never approved.
+  if (post.status === "scheduled" && !access.canPublish) {
+    return { ok: false, error: "This post is approved, so only someone who can publish can move it. Edit it to send it for approval again." };
   }
   const busy = await db
     .select({ id: schema.postTargets.postTargetId })
@@ -99,6 +123,7 @@ export async function reschedulePost(postId: string, iso: string): Promise<{ ok:
     .update(schema.postTargets)
     .set({ status: "pending" })
     .where(and(eq(schema.postTargets.postId, postId), eq(schema.postTargets.status, "todo")));
+  await logActivity({ workspaceId: post.workspaceId, userId: access.user.userId, action: "reschedule", postId });
   revalidatePath("/", "layout");
   return { ok: true };
 }

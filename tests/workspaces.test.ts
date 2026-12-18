@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 process.env.DATABASE_URL ??= "postgres://posty:posty@localhost:5432/posty";
 
 let cookie: string | undefined;
+vi.mock("@/lib/auth", () => ({ getUser: async () => user, requireUser: async () => user }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => (cookie ? { value: cookie } : undefined) }) }));
 
 const { db, schema } = await import("@/lib/db");
@@ -20,7 +21,7 @@ const { nextQueueSlot, retryFailedTargets, savePostAs, tagIdsFor } = await impor
 
 const reachable = await db.execute(sql`select 1`).then(() => true, () => false);
 
-const user = { userId: "", email: "workspaces-test@example.test", name: "Test", timezone: "UTC" };
+const user = { userId: "", email: "workspaces-test@example.test", name: "Test", timezone: "UTC", role: "owner" as const };
 
 async function makeWorkspace(name: string) {
   const [row] = await db.insert(schema.workspaces).values({ name }).returning();

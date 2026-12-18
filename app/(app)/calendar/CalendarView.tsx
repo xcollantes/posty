@@ -10,11 +10,12 @@ import { calendarEvents, reschedulePost } from "@/app/actions/posts";
 import { NETWORKS, type NetworkId } from "@/lib/networks/catalog";
 
 // Failed posts aren't movable: a drag can't re-queue them, use Retry instead.
-const MOVABLE = new Set(["draft", "scheduled"]);
+const MOVABLE = new Set(["draft", "pending_approval", "scheduled"]);
 // Exactly one color class per status (events render inside <a>, which is link-colored).
 const STATUS_CLASS: Record<string, string> = {
   scheduled: "text-fg",
   draft: "italic text-muted",
+  pending_approval: "italic text-fg",
   published: "text-muted",
   partial: "text-muted",
   failed: "text-danger",
@@ -57,7 +58,7 @@ export function CalendarView() {
           <div
             className={`flex min-w-0 gap-1.5 overflow-hidden text-[13px] leading-snug ${STATUS_CLASS[status] ?? "text-fg"}`}
             style={tagColor ? { borderLeft: `2px solid ${tagColor}`, paddingLeft: 4 } : undefined}
-            title={`${where}${status === "scheduled" ? "" : ` (${status})`}: ${arg.event.title}`}
+            title={`${where}${status === "scheduled" ? "" : ` (${status === "pending_approval" ? "needs approval" : status})`}: ${arg.event.title}`}
           >
             <span className="shrink-0 tabular-nums text-muted">{arg.timeText}</span>
             <span className="truncate">{arg.event.title}</span>

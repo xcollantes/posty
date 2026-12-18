@@ -6,7 +6,7 @@ import { rowToMedia } from "@/components/composer/media";
 import type { ComposerAccount, ComposerMedia } from "@/components/composer/types";
 
 /** Everything the composer needs. `postId` is the post being edited, if any. */
-export async function composerData(workspaceId: string, timezone: string, postId?: string) {
+export async function composerData(workspaceId: string, timezone: string, canPublish: boolean, postId?: string) {
   const [accounts, mediaRows, snippets, tags, slots, taken] = await Promise.all([
     db
       .select()
@@ -50,6 +50,7 @@ export async function composerData(workspaceId: string, timezone: string, postId
     tags: tags.map(({ tagId, name, color }) => ({ tagId, name, color })),
     nextSlot: nextSlot?.toISOString() ?? null,
     timezone,
+    canPublish,
   };
 }
 

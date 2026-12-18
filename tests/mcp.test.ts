@@ -105,8 +105,8 @@ describe.runIf(reachable)("MCP tools", () => {
     [{ workspaceId }] = await db.select().from(schema.workspaces).limit(1);
     await db
       .insert(schema.users)
-      .values({ email: "mcp-test@example.test", name: "MCP Test", timezone: "America/Los_Angeles" })
-      .onConflictDoNothing();
+      .values({ email: "mcp-test@example.test", name: "MCP Test", timezone: "America/Los_Angeles", role: "owner" })
+      .onConflictDoUpdate({ target: schema.users.email, set: { role: "owner" } });
     const [user] = await db.select().from(schema.users).where(eq(schema.users.email, "mcp-test@example.test"));
     userId = user.userId;
     await db.delete(schema.socialAccounts).where(like(schema.socialAccounts.providerAccountId, "mcp-test-%"));
@@ -462,6 +462,19 @@ describe.runIf(reachable)("MCP tools", () => {
       expect(post.targets[0].metrics.likes).toBe(5);
       expect((await ok("get_post", { postId })).targets[0].metrics).toBeUndefined();
     });
+  });
+
+  it("keeps a post waiting for approval waiting when it's edited", async () => {
+    const { postId } = await ok("create_post", { parts: [{ text: "mcp-test hi" }], targets: [{ accountId: mastodon }] });
+    const status = async () => (await ok("get_post", { postId })).status;
+    for (const scheduledAt of [null, new Date(future())]) {
+      await db.update(schema.posts).set({ status: "pending_approval", scheduledAt }).where(eq(schema.posts.postId, postId));
+      await ok("edit_post", { postId, parts: [{ text: "mcp-test changed" }] });
+      expect(await status()).toBe("pending_approval");
+    }
+    await ok("edit_post", { postId, mode: "schedule", scheduledAt: future() });
+    expect(await status()).toBe("pending_approval");
+    await refused("publish_post", { postId }, /pending_approval/);
   });
 
   describe("media", () => {

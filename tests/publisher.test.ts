@@ -12,9 +12,10 @@ const calls: { text: string; replyTo?: string }[] = [];
 const sentOptions: Record<string, string>[] = [];
 let script: ((text: string) => void) | null = null;
 let note: string | undefined;
+let userId = "";
 // What the server actions need from Next and the signed-in user.
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("@/lib/auth", () => ({ requireUser: async () => ({ userId: "test", timezone: "UTC" }) }));
+vi.mock("@/lib/auth", () => ({ requireUser: async () => ({ userId, timezone: "UTC", role: "owner" }), getUser: async () => null }));
 vi.mock("@/lib/networks", async () => {
   const { NETWORKS } = await import("@/lib/networks/catalog");
   const fake = {
@@ -104,6 +105,10 @@ const post = async (id: string) => (await db.select().from(schema.posts).where(e
 describe.skipIf(!reachable)("publisher", () => {
   beforeAll(async () => {
     [{ workspaceId }] = await db.select().from(schema.workspaces).limit(1);
+    [{ userId }] = await db
+      .insert(schema.users)
+      .values({ email: `publisher-test-${crypto.randomUUID()}@example.test`, name: "Test" })
+      .returning();
     accountId = await makeAccount(`test-${crypto.randomUUID()}`, "Test");
   });
 
@@ -117,6 +122,7 @@ describe.skipIf(!reachable)("publisher", () => {
   });
 
   afterAll(async () => {
+    await db.delete(schema.users).where(eq(schema.users.userId, userId));
     await db.delete(schema.socialAccounts).where(sql`provider_account_id like 'test-%' or provider_account_id like 'extra-%'`);
   });
 

@@ -1,9 +1,13 @@
 import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { accessTo } from "@/lib/access";
+import { logActivity } from "@/lib/activity";
 import type { CurrentUser } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import type { PostContent, PostPart } from "@/lib/db/schema";
+import { appUrl } from "@/lib/env";
 import { loadMedia, unknownMedia } from "@/lib/media";
 import { NETWORKS, validatePart, type NetworkId } from "@/lib/networks/catalog";
+import { notify } from "@/lib/notify";
 import { nextFreeSlot } from "@/lib/queue";
 
 export type TargetInput = {
@@ -20,9 +24,14 @@ export type SavePostInput = {
   tagIds: string[];
   mode: "draft" | "schedule" | "queue" | "now";
   scheduledAt?: string | null;
+  /** Ask for approval even when the user could publish it themselves. */
+  submit?: boolean;
 };
 
-export type ActionResult = { ok: true; postId: string; scheduledAt: string | null } | { ok: false; error: string };
+export type PostStatus = "draft" | "pending_approval" | "scheduled";
+export type ActionResult =
+  | { ok: true; postId: string; status: PostStatus; scheduledAt: string | null }
+  | { ok: false; error: string };
 
 const cleanParts = (parts: PostPart[]): PostPart[] =>
   parts
@@ -79,8 +88,15 @@ export async function nextQueueSlot(
   return nextFreeSlot(slots, taken.map((r) => r.at!), timezone);
 }
 
-async function resolveSchedule(input: SavePostInput, timezone: string, postId: string | undefined, tx: Tx): Promise<Date | null> {
-  if (input.mode === "now") return new Date();
+async function resolveSchedule(
+  input: SavePostInput,
+  status: PostStatus,
+  timezone: string,
+  postId: string | undefined,
+  tx: Tx,
+): Promise<Date | null> {
+  // No time means "as soon as it's approved".
+  if (input.mode === "now") return status === "pending_approval" ? null : new Date();
   if (input.mode === "draft") return input.scheduledAt ? new Date(input.scheduledAt) : null;
   if (input.mode === "schedule") {
     const at = input.scheduledAt ? new Date(input.scheduledAt) : null;
@@ -136,6 +152,8 @@ async function workspaceProblem(workspaceId: string, accountIds: string[], tagId
  */
 export async function savePostAs(user: CurrentUser, input: SavePostInput): Promise<ActionResult> {
   try {
+    const access = await accessTo(user, input.workspaceId);
+    if (!access) return { ok: false, error: "You don't have access to this workspace" };
     const parts = cleanParts(input.parts ?? []);
     if (!parts.length) return { ok: false, error: "Write something first" };
     const targets = (input.targets ?? []).filter((t, i, all) =>
@@ -170,10 +188,11 @@ export async function savePostAs(user: CurrentUser, input: SavePostInput): Promi
       }
     }
 
-    const status = input.mode === "draft" ? "draft" : "scheduled";
+    const status: PostStatus =
+      input.mode === "draft" ? "draft" : access.canPublish && !input.submit ? "scheduled" : "pending_approval";
     const content: PostContent = { parts };
 
-    return await db.transaction(async (tx) => {
+    const saved = await db.transaction(async (tx) => {
       let id = input.postId;
       if (id) {
         // Reason: saving re-creates every target, which would publish live ones again.
@@ -182,7 +201,7 @@ export async function savePostAs(user: CurrentUser, input: SavePostInput): Promi
           throw new Error("Part of this post already went out. Duplicate it to post again.");
         }
       }
-      const scheduledAt = await resolveSchedule(input, user.timezone, id, tx);
+      const scheduledAt = await resolveSchedule(input, status, user.timezone, id, tx);
       if (id) {
         await tx
           .update(schema.posts)
@@ -212,11 +231,48 @@ export async function savePostAs(user: CurrentUser, input: SavePostInput): Promi
       if (tagIds.length) {
         await tx.insert(schema.postTags).values(tagIds.map((tagId) => ({ postId: id!, tagId })));
       }
-      return { ok: true, postId: id!, scheduledAt: scheduledAt?.toISOString() ?? null };
+      const action = status === "draft" ? "draft" : status === "scheduled" ? "schedule" : "submit";
+      await logActivity({ workspaceId: input.workspaceId, userId: user.userId, action, postId: id }, tx);
+      return { postId: id, scheduledAt: scheduledAt?.toISOString() ?? null };
     });
+    if (status === "pending_approval") {
+      // Not awaited: a slow webhook shouldn't hold up the save. It never throws.
+      void notify(`Posty: ${user.name || user.email} sent a post for approval. Check it at ${appUrl()}/compose/${saved.postId}`);
+    }
+    return { ok: true, status, ...saved };
   } catch (err) {
     return { ok: false, error: (err as Error).message };
   }
+}
+
+/**
+ * Let a post waiting for approval go out. `seenUpdatedAt` is the version the
+ * approver looked at: an edit made since then has to be looked at again.
+ */
+export async function approvePostAs(user: CurrentUser, postId: string, seenUpdatedAt: string): Promise<{ error?: string }> {
+  const post = await loadPost(postId);
+  const access = post && (await accessTo(user, post.workspaceId));
+  if (!access) return { error: "Post not found" };
+  if (!access.canPublish) return { error: "You can't approve posts in this workspace" };
+  if (post.status !== "pending_approval") return { error: "This post isn't waiting for approval any more" };
+  const at = post.scheduledAt ? new Date(post.scheduledAt) : null;
+  if (at && at.getTime() <= Date.now()) return { error: "Its time has passed. Edit the post to pick a new one." };
+  // Reason: an account may have changed, or its token died, since it was written.
+  const errors = await validateTargets(post.targets, post.parts, at);
+  if (!post.targets.length) errors.push("Its accounts are gone. Edit the post to choose others.");
+  if (errors.length) return { error: errors.join("\n") };
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(schema.posts).where(eq(schema.posts.postId, postId)).for("update");
+    if (row?.status !== "pending_approval" || row.updatedAt.toISOString() !== seenUpdatedAt) {
+      return { error: "This post changed since you opened it. Reload and check it again." };
+    }
+    await tx
+      .update(schema.posts)
+      .set({ status: "scheduled", scheduledAt: row.scheduledAt ?? sql`now()`, updatedAt: new Date() })
+      .where(eq(schema.posts.postId, postId));
+    await logActivity({ workspaceId: row.workspaceId, userId: user.userId, action: "approve", postId }, tx);
+    return {};
+  });
 }
 
 /** A post in the shape savePostAs takes, for saving it again with changes. */
