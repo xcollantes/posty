@@ -127,7 +127,9 @@ describe.skipIf(!reachable)("publisher", () => {
   });
 
   it("hands a repeating post's rule to one copy, and publishes only that when it's due", async () => {
-    const { postId, targetIds } = await makePost(["again"]);
+    // Unique, because posts from earlier runs are still in the database.
+    const text = `again ${crypto.randomUUID()}`;
+    const { postId, targetIds } = await makePost([text]);
     const [tag] = await db.insert(schema.tags).values({ workspaceId, name: `repeat-${crypto.randomUUID()}` }).returning();
     await db.insert(schema.postTags).values({ postId, tagId: tag.tagId });
     await db.update(schema.postTargets).set({ options: { visibility: "unlisted" } }).where(eq(schema.postTargets.postTargetId, targetIds[0]));
@@ -135,7 +137,7 @@ describe.skipIf(!reachable)("publisher", () => {
     await db.update(schema.posts).set({ repeatRule: rule }).where(eq(schema.posts.postId, postId));
     const copies = async () =>
       (await db.select().from(schema.posts).where(eq(schema.posts.workspaceId, workspaceId))).filter(
-        (p) => p.postId !== postId && p.content.parts[0]?.text === "again",
+        (p) => p.postId !== postId && p.content.parts[0]?.text === text,
       );
     try {
       // Two workers at once still make one copy.
@@ -162,12 +164,13 @@ describe.skipIf(!reachable)("publisher", () => {
   });
 
   it("makes the copy a draft when it couldn't be scheduled, and doesn't repeat drafts", async () => {
-    const { postId } = await makePost(["no accounts left"]);
+    const text = `no accounts left ${crypto.randomUUID()}`;
+    const { postId } = await makePost([text]);
     const repeatRule = { every: "day" as const, until: null, timezone: "UTC" };
     await db.update(schema.posts).set({ repeatRule, status: "draft" }).where(eq(schema.posts.postId, postId));
     const copies = async () =>
       (await db.select().from(schema.posts).where(eq(schema.posts.workspaceId, workspaceId))).filter(
-        (p) => p.postId !== postId && p.content.parts[0]?.text === "no accounts left",
+        (p) => p.postId !== postId && p.content.parts[0]?.text === text,
       );
     await addRepeats();
     expect(await copies()).toEqual([]);
