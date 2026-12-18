@@ -43,7 +43,7 @@ vi.mock("@/lib/networks", async () => {
 const { db, schema } = await import("@/lib/db");
 const { encryptFor, tokenAad } = await import("@/lib/vault");
 const { NetworkError } = await import("@/lib/networks/http");
-const { claimDue, failMissed, failStuck, publishTarget } = await import("@/lib/publisher");
+const { addRepeats, claimDue, failMissed, failStuck, publishTarget } = await import("@/lib/publisher");
 const { markPosted, reschedulePost, retryPost } = await import("@/app/actions/posts");
 
 const reachable = await db.execute(sql`select 1`).then(() => true, () => false);
@@ -124,6 +124,58 @@ describe.skipIf(!reachable)("publisher", () => {
   afterAll(async () => {
     await db.delete(schema.users).where(eq(schema.users.userId, userId));
     await db.delete(schema.socialAccounts).where(sql`provider_account_id like 'test-%' or provider_account_id like 'extra-%'`);
+  });
+
+  it("hands a repeating post's rule to one copy, and publishes only that when it's due", async () => {
+    const { postId, targetIds } = await makePost(["again"]);
+    const [tag] = await db.insert(schema.tags).values({ workspaceId, name: `repeat-${crypto.randomUUID()}` }).returning();
+    await db.insert(schema.postTags).values({ postId, tagId: tag.tagId });
+    await db.update(schema.postTargets).set({ options: { visibility: "unlisted" } }).where(eq(schema.postTargets.postTargetId, targetIds[0]));
+    const rule = { every: "week" as const, until: null, timezone: "UTC" };
+    await db.update(schema.posts).set({ repeatRule: rule }).where(eq(schema.posts.postId, postId));
+    const copies = async () =>
+      (await db.select().from(schema.posts).where(eq(schema.posts.workspaceId, workspaceId))).filter(
+        (p) => p.postId !== postId && p.content.parts[0]?.text === "again",
+      );
+    try {
+      // Two workers at once still make one copy.
+      await Promise.all([addRepeats(), addRepeats()]);
+      await addRepeats();
+      const [copy, ...rest] = await copies();
+      expect(rest).toEqual([]);
+      const original = await post(postId);
+      expect(original.repeatRule).toBeNull();
+      expect(copy).toMatchObject({ status: "scheduled", repeatRule: rule });
+      // Posts go out on the minute.
+      expect(Math.floor(+copy.scheduledAt! / 60_000)).toBe(Math.floor(+original.scheduledAt! / 60_000) + 7 * 24 * 60);
+      const copied = await db.select().from(schema.postTargets).where(eq(schema.postTargets.postId, copy.postId));
+      expect(copied).toMatchObject([{ socialAccountId: accountId, status: "pending", options: { visibility: "unlisted" } }]);
+      expect(await db.select().from(schema.postTags).where(eq(schema.postTags.postId, copy.postId))).toHaveLength(1);
+      expect(await claimDue(10)).toEqual(targetIds);
+      await publishTarget(targetIds[0]);
+      await addRepeats();
+      expect(await copies()).toHaveLength(1);
+    } finally {
+      for (const c of await copies()) await db.delete(schema.posts).where(eq(schema.posts.postId, c.postId));
+      await db.delete(schema.tags).where(eq(schema.tags.tagId, tag.tagId));
+    }
+  });
+
+  it("makes the copy a draft when it couldn't be scheduled, and doesn't repeat drafts", async () => {
+    const { postId } = await makePost(["no accounts left"]);
+    const repeatRule = { every: "day" as const, until: null, timezone: "UTC" };
+    await db.update(schema.posts).set({ repeatRule, status: "draft" }).where(eq(schema.posts.postId, postId));
+    const copies = async () =>
+      (await db.select().from(schema.posts).where(eq(schema.posts.workspaceId, workspaceId))).filter(
+        (p) => p.postId !== postId && p.content.parts[0]?.text === "no accounts left",
+      );
+    await addRepeats();
+    expect(await copies()).toEqual([]);
+    await db.update(schema.posts).set({ status: "failed" }).where(eq(schema.posts.postId, postId));
+    await db.delete(schema.postTargets).where(eq(schema.postTargets.postId, postId));
+    await addRepeats();
+    expect(await copies()).toMatchObject([{ status: "draft", repeatRule }]);
+    for (const c of await copies()) await db.delete(schema.posts).where(eq(schema.posts.postId, c.postId));
   });
 
   it("claims due targets once (SKIP LOCKED) and publishes a thread", async () => {

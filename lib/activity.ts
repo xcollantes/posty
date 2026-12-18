@@ -9,10 +9,11 @@ export const ACTIVITY = {
   approve: "approved it",
   reschedule: "moved it to another time",
   retry: "retried it",
+  repeat: "made it, as a repeat of an earlier post",
   delete: "deleted it",
 } as const;
 
-type Event = { workspaceId: string; userId: string; action: string; postId: string | null; via?: string };
+type Event = { workspaceId: string; userId: string | null; action: string; postId: string | null; via?: string };
 
 export async function logActivity(event: Event, conn: Pick<typeof db, "insert"> = db) {
   await conn.insert(schema.activityEvents).values(event);

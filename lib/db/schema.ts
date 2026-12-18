@@ -128,6 +128,16 @@ export const media = pgTable("media", {
 export type PostPart = { text: string; mediaIds: string[] };
 export type PostContent = { parts: PostPart[] };
 
+/** Repeats the post: lib/publisher.ts hands the rule to a copy once it's due. */
+export type RepeatRule = {
+  every: "day" | "week" | "month";
+  /** The last date it may go out, YYYY-MM-DD. */
+  until: string | null;
+  timezone: string;
+  /** The day of the month it started on, for shorter months. */
+  day?: number;
+};
+
 export const posts = pgTable("posts", {
   postId: uuid("post_id").primaryKey().defaultRandom(),
   workspaceId: workspaceId("restrict"),
@@ -135,6 +145,7 @@ export const posts = pgTable("posts", {
   status: text("status").notNull().default("draft"),
   scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
   content: jsonb("content").$type<PostContent>().notNull(),
+  repeatRule: jsonb("repeat_rule").$type<RepeatRule>(),
   createdBy: uuid("created_by").references(() => users.userId, {
     onDelete: "set null",
   }),

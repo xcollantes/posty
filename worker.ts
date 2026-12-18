@@ -4,7 +4,7 @@
  */
 import { keyFor } from "@/lib/crypto";
 import { getSetting, setSetting } from "@/lib/settings";
-import { claimDue, failMissed, failStuck, log, metricsSweep, publishTarget, refreshSweep } from "@/lib/publisher";
+import { addRepeats, claimDue, failMissed, failStuck, log, metricsSweep, publishTarget, refreshSweep } from "@/lib/publisher";
 
 const TICK_MS = 10_000;
 const HOUR = 3_600_000;
@@ -27,6 +27,8 @@ async function tick() {
     if (!ids.length) break;
     await Promise.all(ids.map(publishTarget));
   }
+  // Caught here, so a problem with one can't hold up the sweeps below.
+  await addRepeats().catch((e) => log(`repeating posts failed: ${(e as Error).message}`));
   if (Date.now() - lastSweep > HOUR) {
     lastSweep = Date.now();
     await refreshSweep();

@@ -6,8 +6,9 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { duplicatePost, savePost, type SavePostInput } from "@/app/actions/posts";
 import { Card } from "@/components/ui";
-import type { PostPart } from "@/lib/db/schema";
-import { maxCharsFor, NETWORKS, validatePart } from "@/lib/networks/catalog";
+import type { PostPart, RepeatRule } from "@/lib/db/schema";
+import { defaultOptions, maxCharsFor, NETWORKS, validatePart } from "@/lib/networks/catalog";
+import { REPEATS } from "@/lib/repeat";
 import { extractUrls } from "@/lib/text";
 import { AccountPanel, toLocalInput } from "./AccountPanel";
 import { PartsEditor, type Counter } from "./PartsEditor";
@@ -38,11 +39,6 @@ type Props = {
 
 type When = "queue" | "time" | "now";
 
-const defaultOptions = (acct: ComposerAccount) =>
-  Object.fromEntries(
-    NETWORKS[acct.network].options.filter((f) => f.default).map((f) => [f.key, f.default!]),
-  );
-
 export function Composer({ workspaceId, accounts, library, snippets, tags, initial, nextSlot, timezone, canPublish }: Props) {
   const router = useRouter();
   const byId = useMemo(() => new Map(accounts.map((a) => [a.socialAccountId, a])), [accounts]);
@@ -58,13 +54,15 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
     Object.fromEntries(
       accounts.map((a) => [
         a.socialAccountId,
-        { ...defaultOptions(a), ...(initial.targets.find((t) => t.socialAccountId === a.socialAccountId)?.options ?? {}) },
+        { ...defaultOptions(a.network), ...(initial.targets.find((t) => t.socialAccountId === a.socialAccountId)?.options ?? {}) },
       ]),
     ),
   );
   const [tagIds, setTagIds] = useState<string[]>(initial.tagIds);
   const [when, setWhen] = useState<When>(initial.scheduledAt ? "time" : nextSlot ? "queue" : "time");
   const [time, setTime] = useState(toLocalInput(initial.scheduledAt));
+  const [every, setEvery] = useState<RepeatRule["every"] | "">(initial.repeat?.every ?? "");
+  const [until, setUntil] = useState(initial.repeat?.until ?? "");
   const [media, setMedia] = useState<Record<string, ComposerMedia>>(() =>
     Object.fromEntries(library.map((m) => [m.mediaId, m])),
   );
@@ -143,6 +141,7 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
       tagIds,
       mode,
       scheduledAt: when === "time" && time ? new Date(time).toISOString() : null,
+      repeat: every ? { every, until: until || null } : null,
     };
     startTransition(async () => {
       const res = await savePost(input);
@@ -332,6 +331,36 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
               {canPublish ? "Now" : "As soon as it's approved"}
             </label>
           </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3 text-sm font-semibold">
+            <label className="flex items-center gap-2">
+              Repeat
+              <select
+                className="input w-auto py-1"
+                value={every}
+                onChange={(e) => setEvery(e.target.value as RepeatRule["every"] | "")}
+              >
+                <option value="">Never</option>
+                {Object.entries(REPEATS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {every && (
+              <label className="flex items-center gap-2">
+                Until
+                <input type="date" className="input w-auto py-1" value={until} onChange={(e) => setUntil(e.target.value)} />
+              </label>
+            )}
+          </div>
+          {every && (
+            <p className="hint mt-2">
+              When this one is due, the next is added to Scheduled. Delete that one to stop. Some networks, like X, refuse
+              the same text twice in a short time.
+            </p>
+          )}
 
           {(errors.length > 0 || reconnect.length > 0 || notes.length > 0) && selected.length > 0 && (
             <div className="mt-4 space-y-1 rounded-xl bg-soft p-3 text-sm" aria-live="polite">

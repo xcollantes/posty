@@ -8,6 +8,7 @@ import { Card, Page } from "@/components/ui";
 import { ACTIVITY, postHistory } from "@/lib/activity";
 import { db, schema } from "@/lib/db";
 import { safeMeta, type NetworkId } from "@/lib/networks/catalog";
+import { repeatLabel } from "@/lib/repeat";
 import { listWorkspaces, requireWorkspace } from "@/lib/workspaces";
 import { composerData, mediaForIds } from "../data";
 
@@ -68,6 +69,7 @@ export default async function EditPostPage({ params }: PageProps<"/compose/[post
             <p>
               <strong>Waiting for approval.</strong>{" "}
               {post.scheduledAt ? `Planned for ${when.format(post.scheduledAt)}.` : "It goes out as soon as it's approved."}
+              {post.repeatRule && ` Approving it approves the repeats too: ${repeatLabel(post.repeatRule).toLowerCase()}.`}
             </p>
             {canPublish && (
               <ApproveButton postId={postId} updatedAt={post.updatedAt.toISOString()} goesNow={!post.scheduledAt} />
@@ -107,6 +109,7 @@ export default async function EditPostPage({ params }: PageProps<"/compose/[post
           })),
           tagIds: tags.map((t) => t.tagId),
           scheduledAt: post.scheduledAt?.toISOString() ?? null,
+          repeat: post.repeatRule,
         }}
       />
       {history.length > 0 && (

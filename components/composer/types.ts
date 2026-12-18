@@ -1,4 +1,4 @@
-import type { PostPart } from "@/lib/db/schema";
+import type { PostPart, RepeatRule } from "@/lib/db/schema";
 import type { NetworkId } from "@/lib/networks/catalog";
 
 export type ComposerAccount = {
@@ -37,6 +37,7 @@ export type ComposerInitial = {
   targets: ComposerTarget[];
   tagIds: string[];
   scheduledAt: string | null;
+  repeat?: Pick<RepeatRule, "every" | "until"> | null;
 };
 
 export type ComposerSnippet = { snippetId: string; kind: string; name: string; body: string };
