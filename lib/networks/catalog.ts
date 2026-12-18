@@ -387,7 +387,7 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
     firstComment: false,
     connectKind: "form",
     options: TELEGRAM_OPTIONS,
-    warning: "Text with photos or videos can be 1,024 characters. Videos can be 50 MB.",
+    warning: "Telegram takes 1,024 characters with photos or videos, and videos up to 50 MB.",
   },
   xenforo: {
     id: "xenforo",
