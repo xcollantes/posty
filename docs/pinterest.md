@@ -31,15 +31,15 @@ to terms](images/pinterest-account-setup.png)
 
 1. Open the app from **My apps**.
 2. Under **Redirect URIs**, add the URI from Posty's Accounts page
-   (Pinterest card → **Redirect URI**) and save:
+   (Pinterest row → **Redirect URI**) and save:
 
    ```
    https://posty.<your-tailnet>.ts.net/api/connect/pinterest/callback
    ```
 
 3. Copy the **App id** and **App secret key**.
-4. In Posty, open **Accounts**, then **Add app credentials** in the
-   Pinterest card. Paste the **App id** and **App secret key** and click
+4. In Posty, open **Accounts**, then **Set up** in the
+   Pinterest row. Paste the **App id** and **App secret key** and click
    **Save**. Posty asks for your passkey first. Credentials belong to the
    open workspace: repeat this in each workspace that uses Pinterest.
 
@@ -49,7 +49,7 @@ to terms](images/pinterest-account-setup.png)
 
 ## 4. Connect and test
 
-1. In Posty, open **Accounts** and click **Connect** in the Pinterest card.
+1. In Posty, open **Accounts** and click **Connect** in the Pinterest row.
 2. Click **Give access** on Pinterest.
 3. In the composer's Pinterest tab, pick a **Board**, and optionally a
    **Title** and **Destination link**. Then publish a test pin.

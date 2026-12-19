@@ -40,7 +40,7 @@ isn't where this guide says, look for the same words nearby.
    ```
 
    Posty's **Accounts** page shows the exact URI: open **Redirect URI** in
-   the Facebook Page card. Copy it from there, since it must match character
+   the Facebook Page row. Copy it from there, since it must match character
    for character.
 3. Click **Save changes**.
 
@@ -67,13 +67,13 @@ URL](images/meta-app-settings.png)
 
 1. On the same **App settings** → **Basic** page, copy the **App ID**.
    Click **Show** next to **App secret** and copy it too.
-2. In Posty, open **Accounts**, then **Add app credentials** in the Facebook
-   Page card. Paste the **App ID** and **App secret** and click **Save**.
+2. In Posty, open **Accounts**, then **Set up** in the Facebook
+   Page row. Paste the **App ID** and **App secret** and click **Save**.
    Posty asks for your passkey first.
 
 Credentials belong to the open workspace: repeat step 2 in each workspace
-that posts to Facebook. Until they're saved, the card shows no Connect
-button.
+that posts to Facebook. Until they're saved, the row shows **Set up**
+instead of **Connect**.
 
 Posty calls Graph API v26.0 explicitly, so the app's default API version
 under **App settings** → **Advanced** doesn't matter.
@@ -107,7 +107,7 @@ neither.
 ## 7. Connect and test
 
 1. In Posty, open **Accounts** and click **Connect** in the Facebook Page
-   card.
+   row.
 2. Facebook asks which Pages to share. Select the Pages you want to post
    to, then approve the permissions.
 3. Back in Posty, each Page appears as its own account. Page tokens don't

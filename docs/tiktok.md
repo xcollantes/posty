@@ -23,7 +23,7 @@ Photo posts aren't supported: they need a domain verified with TikTok.
 ## 2. Add the redirect URI
 
 In the **Login Kit** settings, add the URI from Posty's Accounts page
-(TikTok card → **Redirect URI**) under **Redirect URI** for **Web**:
+(TikTok row → **Redirect URI**) under **Redirect URI** for **Web**:
 
 ```
 https://posty.<your-tailnet>.ts.net/api/connect/tiktok/callback
@@ -32,14 +32,14 @@ https://posty.<your-tailnet>.ts.net/api/connect/tiktok/callback
 ## 3. Copy the credentials into Posty
 
 1. On the app's page, copy the **Client key** and **Client secret**.
-2. In Posty, open **Accounts**, then **Add app credentials** in the TikTok
-   card. Paste the **Client key** and **Client secret** and click **Save**.
+2. In Posty, open **Accounts**, then **Set up** in the TikTok
+   row. Paste the **Client key** and **Client secret** and click **Save**.
    Posty asks for your passkey first. Credentials belong to the open
    workspace: repeat this in each workspace that uses TikTok.
 
 ## 4. Connect and test
 
-1. In Posty, open **Accounts** and click **Connect** in the TikTok card.
+1. In Posty, open **Accounts** and click **Connect** in the TikTok row.
 2. Sign in to TikTok and allow access.
 3. Schedule a short test video. In the composer's TikTok tab, keep
    **Mode** on **Send to TikTok inbox (finish in app)**.

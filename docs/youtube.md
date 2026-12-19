@@ -39,21 +39,21 @@ the app isn't verified; that's expected for a personal app.
    **Create client**.
 2. **Application type**: **Web application**. Name it `Posty`.
 3. Under **Authorized redirect URIs**, click **Add URI** and paste the URI
-   from Posty's Accounts page (YouTube card → **Redirect URI**):
+   from Posty's Accounts page (YouTube row → **Redirect URI**):
 
    ```
    https://posty.<your-tailnet>.ts.net/api/connect/youtube/callback
    ```
 
 4. Click **Create** and copy the **Client ID** and **Client secret**.
-5. In Posty, open **Accounts**, then **Add app credentials** in the YouTube
-   card. Paste the **Client ID** and **Client secret** and click **Save**.
+5. In Posty, open **Accounts**, then **Set up** in the YouTube
+   row. Paste the **Client ID** and **Client secret** and click **Save**.
    Posty asks for your passkey first. Credentials belong to the open
    workspace: repeat this in each workspace that uses YouTube.
 
 ## 4. Connect and test
 
-1. In Posty, open **Accounts** and click **Connect** in the YouTube card.
+1. In Posty, open **Accounts** and click **Connect** in the YouTube row.
 2. Choose your Google account and channel.
 3. At **Google hasn't verified this app**, click **Advanced**, then **Go to
    Posty (unsafe)**. It's your own app.

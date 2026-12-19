@@ -57,7 +57,7 @@ back.
 ## 4. Add the redirect URI
 
 1. On the same tab, under **Redirect URL**, enter the URI from Posty's
-   Accounts page (Instagram card → **Redirect URI**):
+   Accounts page (Instagram row → **Redirect URI**):
 
    ```
    https://posty.<your-tailnet>.ts.net/api/connect/instagram/callback
@@ -83,15 +83,15 @@ connect.
 1. Copy the **configuration ID**. It's the `config_id` value in the Login URL
    from step 4.
 2. Under **App settings** → **Basic**, copy the **App ID** and **App secret**.
-3. In Posty, open **Accounts**, then **Add app credentials** in the
-   Instagram card. Paste the **App ID**, **App secret** and **Configuration
+3. In Posty, open **Accounts**, then **Set up** in the
+   Instagram row. Paste the **App ID**, **App secret** and **Configuration
    ID**, and click **Save**. Posty asks for your passkey first. Credentials
    belong to the open workspace: repeat this in each workspace that uses
    Instagram.
 
 ## 7. Connect and test
 
-1. In Posty, open **Accounts** and click **Connect** in the Instagram card.
+1. In Posty, open **Accounts** and click **Connect** in the Instagram row.
 2. Log in with Instagram or Facebook. Instagram login needs your password.
 3. Pick the business portfolio and the Instagram account, then allow the
    permissions. Skip the ad account if you're asked for one.

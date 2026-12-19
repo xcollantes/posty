@@ -25,7 +25,7 @@ for the same words nearby.
 2. **App permissions**: **Read and write**.
 3. **Type of app**: **Web App** (a confidential client).
 4. **Callback URI / Redirect URL**: the URI from Posty's Accounts page
-   (X card → **Redirect URI**):
+   (X row → **Redirect URI**):
 
    ```
    https://posty.<your-tailnet>.ts.net/api/connect/x/callback
@@ -41,14 +41,14 @@ for the same words nearby.
    Secret** and copy both.
 
    Use these, **not** the API Key and Secret (those are OAuth 1.0a).
-2. In Posty, open **Accounts**, then **Add app credentials** in the X card.
+2. In Posty, open **Accounts**, then **Set up** in the X row.
    Paste the **OAuth 2.0 Client ID** and **Client Secret** and click
    **Save**. Posty asks for your passkey first. Credentials belong to the
    open workspace: repeat this in each workspace that uses X.
 
 ## 4. Connect and test
 
-1. In Posty, open **Accounts** and click **Connect** in the X card.
+1. In Posty, open **Accounts** and click **Connect** in the X row.
 2. Click **Authorize app** on X.
 3. Publish a short test post without a link.
 

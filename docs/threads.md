@@ -26,7 +26,7 @@ same words nearby.
 1. In the left sidebar, open **Use cases**, then **Customize** on **Access
    the Threads API**, then **Settings**.
 2. In **Redirect Callback URLs**, add the URI from Posty's Accounts page
-   (Threads card → **Redirect URI**):
+   (Threads row → **Redirect URI**):
 
    ```
    https://posty.<your-tailnet>.ts.net/api/connect/threads/callback
@@ -58,14 +58,14 @@ Still in **Customize**, open **Permissions** and add:
 
 1. On the **Settings** page from step 2, copy the **Threads app ID** and
    **Threads app secret**. They differ from the Meta App ID.
-2. In Posty, open **Accounts**, then **Add app credentials** in the Threads
-   card. Paste the **Threads app ID** and **Threads app secret** and click
+2. In Posty, open **Accounts**, then **Set up** in the Threads
+   row. Paste the **Threads app ID** and **Threads app secret** and click
    **Save**. Posty asks for your passkey first. Credentials belong to the
    open workspace: repeat this in each workspace that uses Threads.
 
 ## 6. Connect and test
 
-1. In Posty, open **Accounts** and click **Connect** in the Threads card.
+1. In Posty, open **Accounts** and click **Connect** in the Threads row.
 2. Log in to Threads and allow the permissions.
 3. Publish a short text post. For a thread, click **Add another post to the
    thread** in the composer.
