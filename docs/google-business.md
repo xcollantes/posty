@@ -52,20 +52,20 @@ redirect URI below to it, and reuse its ID and secret.
 
 1. Follow steps 2 and 3 of the [YouTube guide](youtube.md). Don't skip
    **Publish app**: in **Testing**, the connection expires after 7 days.
-2. Use this redirect URI, from the Google Business Profile card on Posty's
+2. Use this redirect URI, from the Google Business Profile row on Posty's
    Accounts page:
 
    ```
    https://posty.<your-tailnet>.ts.net/api/connect/googlebusiness/callback
    ```
 
-3. In Posty, open **Accounts**, then **Add app credentials** in the Google
-   Business Profile card. Paste the **Client ID** and **Client secret** and
+3. In Posty, open **Accounts**, then **Set up** in the Google
+   Business Profile row. Paste the **Client ID** and **Client secret** and
    click **Save**.
 
 ## 5. Connect and test
 
-1. Click **Connect** in the card and choose the Google account that manages
+1. Click **Connect** in the row and choose the Google account that manages
    the profile.
 2. At **Google hasn't verified this app**, click **Advanced**, then **Go to
    Posty (unsafe)**. It's your own app.

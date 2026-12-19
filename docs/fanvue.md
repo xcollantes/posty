@@ -17,7 +17,7 @@ Posty.
 3. Under **App details**, set the app type to **API only**. These apps aren't
    listed in Fanvue's store.
 4. On the **Authentication** tab, add the redirect URI from Posty's Accounts
-   page (Fanvue card → **Redirect URI**). It must match exactly:
+   page (Fanvue row → **Redirect URI**). It must match exactly:
 
    ```
    https://posty.<your-tailnet>.ts.net/api/connect/fanvue/callback
@@ -29,14 +29,14 @@ Posty.
 ## 2. Copy the credentials
 
 Fanvue shows the client secret only once, so copy it right away. In Posty,
-open **Accounts**, then **Add app credentials** in the Fanvue card. Paste the
+open **Accounts**, then **Set up** in the Fanvue row. Paste the
 **Client ID** and **Client secret** and click **Save**. Posty asks for your
 passkey first. Credentials belong to the open workspace: repeat this in each
 workspace that uses Fanvue.
 
 ## 3. Connect and test
 
-1. In Posty, open **Accounts** and click **Connect** in the Fanvue card.
+1. In Posty, open **Accounts** and click **Connect** in the Fanvue row.
 2. Approve access on Fanvue.
 3. Publish a test post to subscribers only.
 

@@ -15,7 +15,7 @@ that you own. The post's text becomes the description.
 3. Choose the **confidential** client type and the **Authorization Code**
    grant.
 4. Under **OAuth2 Redirect URI Whitelist**, add the URI from Posty's Accounts
-   page (DeviantArt card → **Redirect URI**). It must match exactly:
+   page (DeviantArt row → **Redirect URI**). It must match exactly:
 
    ```
    https://posty.<your-tailnet>.ts.net/api/connect/deviantart/callback
@@ -25,14 +25,14 @@ that you own. The post's text becomes the description.
 
 ## 2. Copy the credentials
 
-In Posty, open **Accounts**, then **Add app credentials** in the DeviantArt
-card. Paste the app's **client_id** and **client_secret** and click
+In Posty, open **Accounts**, then **Set up** in the DeviantArt
+row. Paste the app's **client_id** and **client_secret** and click
 **Save**. Posty asks for your passkey first. Credentials belong to the open
 workspace: repeat this in each workspace that uses DeviantArt.
 
 ## 3. Connect and test
 
-1. In Posty, open **Accounts** and click **Connect** in the DeviantArt card.
+1. In Posty, open **Accounts** and click **Connect** in the DeviantArt row.
 2. Approve access on DeviantArt.
 3. In the composer, open the DeviantArt account's panel and enter a
    **Title**. Everything else is optional. Then publish a test post.

@@ -33,7 +33,7 @@ OpenID Connect added](images/linkedin-products.png)
 1. Open the **Auth** tab.
 2. Under **OAuth 2.0 settings**, click the pencil next to **Authorized
    redirect URLs for your app** and add the URI from Posty's Accounts page
-   (LinkedIn card → **Redirect URI**):
+   (LinkedIn row → **Redirect URI**):
 
    ```
    https://posty.<your-tailnet>.ts.net/api/connect/linkedin/callback
@@ -46,14 +46,14 @@ OpenID Connect added](images/linkedin-products.png)
 ![The Auth tab: Client ID, Primary Client Secret and the Posty redirect
 URL](images/linkedin-auth.png)
 
-5. In Posty, open **Accounts**, then **Add app credentials** in the
-   LinkedIn card. Paste the **Client ID** and **Primary Client Secret** and
+5. In Posty, open **Accounts**, then **Set up** in the
+   LinkedIn row. Paste the **Client ID** and **Primary Client Secret** and
    click **Save**. Posty asks for your passkey first. Credentials belong to
    the open workspace: repeat this in each workspace that uses LinkedIn.
 
 ## 4. Connect and test
 
-1. In Posty, open **Accounts** and click **Connect** in the LinkedIn card.
+1. In Posty, open **Accounts** and click **Connect** in the LinkedIn row.
 2. Sign in to LinkedIn and click **Allow**.
 3. Publish a short test post.
 

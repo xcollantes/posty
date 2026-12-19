@@ -33,9 +33,10 @@ need the [media bucket](media-bucket.md).
 1. **Create the app** in the network's developer portal.
 2. **Add Posty's redirect URI.** After you approve access, the network sends
    you back to this address. Find it on Posty's **Accounts** page: open
-   **Redirect URI** in the network's card and copy it.
+   **Redirect URI** in the network's row and copy it. Until the app's keys
+   are saved, it's under **Set up**.
 
-   ![The Redirect URI in the Facebook Page card on the Accounts
+   ![The Redirect URI in the Facebook Page row on the Accounts
    page](images/posty-redirect-uri.png)
 
    It looks like this, and must match character for character:
@@ -47,12 +48,12 @@ need the [media bucket](media-bucket.md).
    The redirect happens in your browser, so a host only your tailnet can
    reach works fine.
 3. **Paste the app's ID and secret into Posty**: on the Accounts page, open
-   **Add app credentials** in the network's card and click **Save**. Posty
+   **Set up** in the network's row and click **Save**. Posty
    asks for your passkey first, stores them encrypted and never shows them
    again. They belong to the open workspace, so each company can use its own
    app; repeat this in every workspace that uses the network.
 
-   The **Connect** button appears once they're saved. Switching a workspace
+   **Set up** turns into **Connect** once they're saved. Switching a workspace
    to a different app later means reconnecting that network's accounts.
 4. **Click Connect** on the Accounts page and approve access.
 
@@ -87,9 +88,9 @@ No developer app needed.
 1. In Bluesky, open **Settings → Privacy and security → App passwords**
    ([direct link](https://bsky.app/settings/app-passwords)) and click
    **Add App Password**. Name it `Posty`.
-2. In Posty, open **Accounts**. In the Bluesky card, enter your handle (for
-   example `you.bsky.social`) and the app password, then click
-   **Connect**.
+2. In Posty, open **Accounts**. In the Bluesky row, click **Connect**, enter
+   your handle (for example `you.bsky.social`) and the app password, then
+   click **Connect** again.
 
 Use an app password, never your main password. On a self-hosted PDS, also
 fill in its URL.
@@ -98,8 +99,9 @@ fill in its URL.
 
 No keys needed.
 
-1. In Posty, open **Accounts**. In the Mastodon card, enter your instance,
-   for example `mastodon.social`, and click **Connect**.
+1. In Posty, open **Accounts**. In the Mastodon row, click **Connect**, enter
+   your instance, for example `mastodon.social`, and click **Connect**
+   again.
 2. Posty registers itself with your instance and sends you there. Sign in
    and click **Authorize**.
 
@@ -116,10 +118,10 @@ and groups as that bot.
    token controls the bot, so keep it private.
 2. Add the bot to your channel under **Administrators**, and leave **Post
    Messages** on. In a group, add it as a member.
-3. In Posty, open **Accounts**. In the Telegram card, enter the token and the
-   channel's `@name`, then click **Connect**. For a private channel, copy the
-   link to any message in it and paste that instead. An invite link doesn't
-   work, because bots can't use them.
+3. In Posty, open **Accounts**. In the Telegram row, click **Connect**, enter
+   the token and the channel's `@name`, then click **Connect** again. For a
+   private channel, copy the link to any message in it and paste that
+   instead. An invite link doesn't work, because bots can't use them.
 
 Each post can go out without a sound, hide its link preview, cover its media
 until it's tapped, or block forwarding and saving.
@@ -140,8 +142,8 @@ the **Manage Webhooks** permission there.
    and the name is how Posty lists the account.
 2. Click **Copy Webhook URL**. Anyone with the URL can post to the channel,
    so keep it private.
-3. In Posty, open **Accounts**. In the Discord card, paste the URL and click
-   **Connect**.
+3. In Posty, open **Accounts**. In the Discord row, click **Connect**, paste
+   the URL and click **Connect** again.
 
 In a forum channel, fill in **Forum post title**: every post starts a new
 one. In any other channel, leave it empty.
@@ -159,9 +161,9 @@ one. In any other channel, leave it empty.
 No developer app needed. This works with any XenForo 2 forum (its footer
 says "Community platform by XenForo"). Each forum is its own account.
 
-1. In Posty, open **Accounts**. In the XenForo forum card, enter the forum's
-   address (for example `https://forum.example.com`), your username or
-   email, and your password, then click **Connect**.
+1. In Posty, open **Accounts**. In the XenForo forum row, click **Connect**,
+   enter the forum's address (for example `https://forum.example.com`), your
+   username or email, and your password, then click **Connect** again.
 2. In a post, set **Post to** for the forum account:
    - a thread's URL, to reply in that thread
    - a forum's URL (`/forums/…`), to start a new thread there. Also fill in

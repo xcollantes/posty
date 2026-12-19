@@ -11,7 +11,7 @@ when it's due. You paste it into Patreon, then click **Mark as posted**.
 1. Sign in to Patreon and open
    [Clients & API Keys](https://www.patreon.com/portal/registration/register-clients).
 2. Create a client, name it (for example `Posty`) and choose API version 2.
-3. Add the redirect URI from Posty's Accounts page (Patreon card → **Redirect
+3. Add the redirect URI from Posty's Accounts page (Patreon row → **Redirect
    URI**). It must match exactly:
 
    ```
@@ -20,8 +20,8 @@ when it's due. You paste it into Patreon, then click **Mark as posted**.
 
 ## 2. Copy the credentials
 
-In Posty, open **Accounts**, then **Add app credentials** in the Patreon
-card. Paste the **Client ID** and **Client secret** and click **Save**. Posty
+In Posty, open **Accounts**, then **Set up** in the Patreon
+row. Paste the **Client ID** and **Client secret** and click **Save**. Posty
 asks for your passkey first. Credentials belong to the open workspace: repeat
 this in each workspace that uses Patreon.
 
@@ -30,7 +30,7 @@ page.
 
 ## 3. Connect
 
-1. In Posty, open **Accounts** and click **Connect** in the Patreon card.
+1. In Posty, open **Accounts** and click **Connect** in the Patreon row.
 2. Approve access on Patreon. Posty asks only to read your page and its
    tiers, not your members or posts.
 
