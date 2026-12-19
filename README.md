@@ -2,11 +2,11 @@
 
 Write a post once and publish it to Facebook Pages, Instagram, Threads, X,
 LinkedIn, Pinterest, YouTube, Google Business Profile, TikTok, DeviantArt,
-Fanvue, Bluesky, Mastodon, Telegram, Discord and XenForo forums. For Patreon,
-which has no way for apps to post, it reminds you when a post is due and has
-everything ready to paste. Posty is a self-hosted scheduler in the spirit of
-Buffer and Mixpost. It runs in Docker and is reachable only from your own
-Tailscale network.
+Fanvue, Bluesky, Mastodon, Telegram, Discord and XenForo forums. For Patreon
+and SubscribeStar, which have no way for apps to post, it reminds you when a
+post is due and has everything ready to paste. Posty is a self-hosted
+scheduler in the spirit of Buffer and Mixpost. It runs in Docker and is
+reachable only from your own Tailscale network.
 
 ![The Posty composer: one post going to five accounts, with a live
 Instagram preview](docs/images/composer.png)
@@ -168,8 +168,9 @@ step if you don't use them.
 
 ### 5. Connect your accounts
 
-Open **Accounts** in Posty. Bluesky, Mastodon, Telegram, Discord and XenForo
-forums connect right there. Every other network needs a developer app first:
+Open **Accounts** in Posty. Bluesky, Mastodon, Telegram, Discord,
+SubscribeStar and XenForo forums connect right there. Every other network
+needs a developer app first:
 
 | Guide                                             | You need                          |
 |---------------------------------------------------|-----------------------------------|
@@ -189,6 +190,7 @@ forums connect right there. Every other network needs a developer app first:
 | [Mastodon](docs/networks.md#mastodon)             | your instance's name, no app      |
 | [Telegram](docs/networks.md#telegram)             | a bot you make in Telegram        |
 | [Discord](docs/networks.md#discord)               | a webhook for the channel         |
+| [SubscribeStar](docs/networks.md#subscribestar)   | your page's address (reminders)   |
 | [XenForo forums](docs/networks.md#xenforo-forums) | your forum login, no app          |
 
 Each guide tells you which keys to paste into **Accounts → App
@@ -338,8 +340,8 @@ With Funnel on:
   crashes mid-publish, or a post comes due more than an hour late because the
   worker was down, the post is marked *failed* instead. Check the network,
   then click **Retry**.
-- **Failure alerts and Patreon reminders**: set `NOTIFY_WEBHOOK_URL` to a
-  Slack- or Discord-compatible webhook.
+- **Failure alerts, and reminders to finish Patreon and SubscribeStar posts**:
+  set `NOTIFY_WEBHOOK_URL` to a Slack- or Discord-compatible webhook.
 - **LinkedIn** tokens can't be renewed by personal apps. A banner asks you to
   reconnect every 60 days.
 - **Locked out** (lost every device with a passkey):

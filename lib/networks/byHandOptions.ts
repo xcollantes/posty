@@ -1,7 +1,17 @@
-// Client-safe composer options for Patreon and the rules between them. Posty
-// can't post there, so these are what you'll set in Patreon's own editor.
+// Client-safe composer options for Patreon and SubscribeStar, and the rules
+// between them. Posty can't post there, so these are what you'll set in their
+// own editors.
 import type { OptionField } from "./catalog";
 import { isWebAddress, listOf, metaLabels } from "./options";
+
+const TIERS: OptionField = {
+  key: "tiers",
+  label: "Tiers",
+  type: "multi",
+  choicesFromMeta: "tiers",
+  help: "Only for Selected tiers.",
+};
+const TAGS: OptionField = { key: "tags", label: "Tags", type: "text", help: "Separate several with commas." };
 
 export const PATREON_OPTIONS: OptionField[] = [
   { key: "title", label: "Title", type: "text", required: true },
@@ -17,14 +27,8 @@ export const PATREON_OPTIONS: OptionField[] = [
       { value: "tiers", label: "Selected tiers" },
     ],
   },
-  {
-    key: "tiers",
-    label: "Tiers",
-    type: "multi",
-    choicesFromMeta: "tiers",
-    help: "Only for Selected tiers.",
-  },
-  { key: "tags", label: "Tags", type: "text", help: "Separate several with commas." },
+  TIERS,
+  TAGS,
   {
     key: "previewText",
     label: "Preview text",
@@ -34,11 +38,28 @@ export const PATREON_OPTIONS: OptionField[] = [
   { key: "embedUrl", label: "Video or link to embed", type: "text" },
 ];
 
-/** Problems with a Patreon post's options. */
-export function patreonErrors(
-  options: Record<string, string>,
-  meta?: Record<string, unknown>,
-): string[] {
+// ponytail: from PostyBirb's code, not SubscribeStar's docs. Compare with its
+// editor, which has no title box.
+export const SUBSCRIBESTAR_OPTIONS: OptionField[] = [
+  {
+    key: "audience",
+    label: "Who can see it",
+    type: "select",
+    // Reason: no default, as for Patreon.
+    required: true,
+    choices: [
+      { value: "public", label: "Everyone" },
+      { value: "tiers", label: "Selected tiers" },
+    ],
+  },
+  TIERS,
+  TAGS,
+];
+
+type Options = Record<string, string>;
+type Meta = Record<string, unknown>;
+
+function tierErrors(options: Options, meta?: Meta): string[] {
   const errors: string[] = [];
   const tiers = listOf(options.tiers);
   const known = metaLabels(meta, "tiers");
@@ -51,6 +72,16 @@ export function patreonErrors(
     // Reason: someone who picked a tier must not end up with a wider audience.
     errors.push("tiers need Who can see it set to Selected tiers");
   }
+  return errors;
+}
+
+/** Problems with a SubscribeStar post's options. */
+export const subscribestarErrors = (options: Options, meta?: Meta): string[] =>
+  tierErrors(options, meta).map((e) => `SubscribeStar: ${e}`);
+
+/** Problems with a Patreon post's options. */
+export function patreonErrors(options: Options, meta?: Meta): string[] {
+  const errors = tierErrors(options, meta);
   if (options.embedUrl?.trim() && !isWebAddress(options.embedUrl)) {
     errors.push("the link to embed must be a web address");
   }

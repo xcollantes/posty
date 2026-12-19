@@ -1,8 +1,8 @@
 # Connecting networks
 
-Bluesky, Mastodon, Telegram, Discord and XenForo forums connect from Posty's
-**Accounts** page in a minute. Every other network needs a developer app that
-you create once and own.
+Bluesky, Mastodon, Telegram, Discord, SubscribeStar and XenForo forums connect
+from Posty's **Accounts** page in a minute. Every other network needs a
+developer app that you create once and own.
 Pick a guide:
 
 | Network                           | You need                                      |
@@ -23,6 +23,7 @@ Pick a guide:
 | [Mastodon](#mastodon)             | your instance's name                          |
 | [Telegram](#telegram)             | a bot, made in Telegram                       |
 | [Discord](#discord)               | a webhook, made in the channel's settings     |
+| [SubscribeStar](#subscribestar)   | your page's address (reminders only)          |
 | [XenForo forums](#xenforo-forums) | your forum username and password              |
 
 Instagram, Threads, Facebook video and photos on Google Business Profile also
@@ -77,6 +78,7 @@ Every network can have several accounts: click Connect again for each one.
 - **Bluesky**: enter the other handle and its app password.
 - **Telegram**: enter the other channel. One bot can post to all of them.
 - **Discord**: make a webhook in the other channel and enter its URL.
+- **SubscribeStar**: enter the other page's address and tiers.
 - In Meta **Development** mode, every extra Instagram or Threads account
   needs its own tester role on the app, the same way you added your first
   one ([Instagram](instagram.md), [Threads](threads.md)).
@@ -155,6 +157,44 @@ one. In any other channel, leave it empty.
 - Each file can be 20 MB, or more if the server has boosts. Bigger images are
   shrunk to fit.
 - Analytics counts reactions as likes.
+
+## SubscribeStar
+
+SubscribeStar's API can only read data, and its
+[terms](https://subscribestar.adult/tos) ban bots, scripts and browser
+automation, even on your own account. The penalty is a permanent ban. So Posty
+never contacts SubscribeStar. It schedules the post and reminds you when it's
+due, and you paste it in yourself.
+
+No developer app or password needed.
+
+1. In Posty, open **Accounts**. In the SubscribeStar row, click **Connect**.
+2. Enter your page's address (`subscribestar.adult` or `subscribestar.art`)
+   and your tier names, separated with commas. A name can't contain a comma
+   itself. Click **Connect** again.
+3. For a message when a post is due, set `NOTIFY_WEBHOOK_URL` in `.env`.
+   Without it, the only reminder is the **finish by hand** label on the
+   **Posts** page.
+
+When a post is due:
+
+1. Open the link in the reminder, or click **finish by hand** next to the
+   post under **Posts → Scheduled**.
+2. Click **Open SubscribeStar**, which goes to your page. Copy the text and
+   tags across, download the files, and set who can see the post.
+3. Publish it there, then click **Mark as posted** in Posty.
+
+- **Who can see it** has no default, so you choose **Everyone** or **Selected
+  tiers** for every post.
+- There's no title, because SubscribeStar's editor has no box for one. Start
+  the text with a heading instead.
+- SubscribeStar takes images up to 5 MB and videos up to 250 MB. Posty doesn't
+  check this.
+- To change your tiers, connect the same page again with the new list.
+- Analytics has no numbers for SubscribeStar.
+
+The API and terms were checked on 2026-12-19. The post options haven't been
+compared with SubscribeStar's own editor yet.
 
 ## XenForo forums
 
