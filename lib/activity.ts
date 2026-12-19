@@ -12,7 +12,7 @@ export const ACTIVITY = {
   delete: "deleted it",
 } as const;
 
-type Event = { workspaceId: string; userId: string; action: keyof typeof ACTIVITY; postId: string };
+type Event = { workspaceId: string; userId: string; action: string; postId: string | null; via?: string };
 
 export async function logActivity(event: Event, conn: Pick<typeof db, "insert"> = db) {
   await conn.insert(schema.activityEvents).values(event);
@@ -24,6 +24,7 @@ export const postHistory = (postId: string) =>
       activityEventId: schema.activityEvents.activityEventId,
       action: schema.activityEvents.action,
       createdAt: schema.activityEvents.createdAt,
+      via: schema.activityEvents.via,
       name: schema.users.name,
     })
     .from(schema.activityEvents)

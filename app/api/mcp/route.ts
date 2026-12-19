@@ -1,33 +1,22 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { eq } from "drizzle-orm";
-import { bearerOk } from "@/lib/crypto";
-import { db, schema } from "@/lib/db";
 import { buildServer } from "@/lib/mcp";
+import { authenticate, tooManyFailures } from "@/lib/mcp-tokens";
 
 /**
- * MCP endpoint (streamable HTTP, stateless) for LLM clients such as
- * Claude Code. Callers send `Authorization: Bearer $MCP_TOKEN` and act as
- * the ADMIN_EMAIL user. With MCP_TOKEN unset the endpoint doesn't exist.
+ * MCP endpoint (streamable HTTP, stateless) for LLM clients such as Claude
+ * Code. Callers send `Authorization: Bearer <token>` with a token from
+ * Settings, and act as the user who made it, in that token's workspace.
  */
 async function handle(request: Request): Promise<Response> {
-  const token = process.env.MCP_TOKEN;
-  if (!token) return new Response("Not found", { status: 404 });
-  if (!bearerOk(request.headers.get("authorization"), token)) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await authenticate(request.headers.get("authorization"));
+  if (!auth) {
+    // `tailscale serve` sets this header itself, so a caller can't fake it.
+    const address = request.headers.get("x-forwarded-for") ?? "unknown";
+    return tooManyFailures(address)
+      ? Response.json({ error: "Too many refused tokens" }, { status: 429, headers: { "Retry-After": "900" } })
+      : Response.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const email = process.env.ADMIN_EMAIL ?? "";
-  const [user] = await db
-    .select({
-      userId: schema.users.userId,
-      email: schema.users.email,
-      name: schema.users.name,
-      timezone: schema.users.timezone,
-      role: schema.users.role,
-    })
-    .from(schema.users)
-    .where(eq(schema.users.email, email));
-  if (!user) return Response.json({ error: `No user with ADMIN_EMAIL "${email}"` }, { status: 500 });
-  return createMcpHandler(() => buildServer(user)).fetch(request);
+  return createMcpHandler(() => buildServer(auth.user, auth.scope)).fetch(request);
 }
 
 export const GET = handle;

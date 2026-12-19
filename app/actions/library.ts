@@ -18,6 +18,7 @@ import { sign, unsign } from "@/lib/crypto";
 import { db, schema } from "@/lib/db";
 import { appUrl } from "@/lib/env";
 import { deleteMediaIfUnused, setAltText } from "@/lib/media";
+import { createToken } from "@/lib/mcp-tokens";
 import { consumeSignInLink, findSignInLink, issueSignInLink, rp, SIGN_IN_LINK_DAYS } from "@/lib/passkeys";
 import { listWorkspaces, requireRow, requireWorkspace } from "@/lib/workspaces";
 
@@ -305,6 +306,29 @@ export async function deleteQueueSlot(queueSlotId: string) {
   if (!(await requireRow("queueSlot", queueSlotId))) return;
   await db.delete(schema.queueSlots).where(eq(schema.queueSlots.queueSlotId, queueSlotId));
   revalidatePath("/queue");
+}
+
+// ---- MCP tokens ----
+
+export async function createMcpToken(_prev: FormState, form: FormData): Promise<FormState> {
+  const user = await requireUser();
+  if (!(await stepUpFresh())) return { error: STEP_UP };
+  const name = str(form, "name").slice(0, 100);
+  if (!name) return { error: "Name is required" };
+  const workspaceId = str(form, "workspaceId");
+  if (!(await listWorkspaces()).some((w) => w.workspaceId === workspaceId)) return { error: "Unknown workspace" };
+  const token = await createToken({ userId: user.userId, workspaceId, name, isDraftsOnly: form.has("isDraftsOnly") });
+  revalidatePath("/settings");
+  return { ok: `Copy this token now, it isn't shown again: ${token}` };
+}
+
+/** Your own tokens, or anyone's for an owner. */
+export async function revokeMcpToken(mcpTokenId: string): Promise<FormState> {
+  const user = await requireUser();
+  if (!(await stepUpFresh())) return { error: STEP_UP };
+  const mine = user.role === "owner" ? undefined : eq(schema.mcpTokens.userId, user.userId);
+  await db.delete(schema.mcpTokens).where(and(eq(schema.mcpTokens.mcpTokenId, mcpTokenId), mine));
+  revalidatePath("/settings");
 }
 
 // ---- Settings & users ----

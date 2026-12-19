@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { accessTo } from "@/lib/access";
 import { logActivity } from "@/lib/activity";
-import type { CurrentUser } from "@/lib/auth";
+import type { Actor, CurrentUser } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import type { PostContent, PostPart } from "@/lib/db/schema";
 import { appUrl } from "@/lib/env";
@@ -150,7 +150,7 @@ async function workspaceProblem(workspaceId: string, accountIds: string[], tagId
  * Kept out of the "use server" actions file: every export there is a
  * public endpoint, and this one trusts its `user` argument.
  */
-export async function savePostAs(user: CurrentUser, input: SavePostInput): Promise<ActionResult> {
+export async function savePostAs(user: Actor, input: SavePostInput): Promise<ActionResult> {
   try {
     const access = await accessTo(user, input.workspaceId);
     if (!access) return { ok: false, error: "You don't have access to this workspace" };
@@ -232,7 +232,7 @@ export async function savePostAs(user: CurrentUser, input: SavePostInput): Promi
         await tx.insert(schema.postTags).values(tagIds.map((tagId) => ({ postId: id!, tagId })));
       }
       const action = status === "draft" ? "draft" : status === "scheduled" ? "schedule" : "submit";
-      await logActivity({ workspaceId: input.workspaceId, userId: user.userId, action, postId: id }, tx);
+      await logActivity({ workspaceId: input.workspaceId, userId: user.userId, via: user.via, action, postId: id }, tx);
       return { postId: id, scheduledAt: scheduledAt?.toISOString() ?? null };
     });
     if (status === "pending_approval") {

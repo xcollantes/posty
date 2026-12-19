@@ -13,6 +13,8 @@ const SESSION_DAYS = 30;
 export const STEP_UP = "Confirm it's you with your passkey, then try again.";
 
 export type CurrentUser = { userId: string; email: string; name: string; timezone: string; role: "owner" | "member" };
+/** Someone acting through an MCP token. `via` is its name, for the activity log. */
+export type Actor = CurrentUser & { via?: string };
 
 export async function createSession(userId: string) {
   const token = randomToken();
@@ -27,8 +29,12 @@ export async function createSession(userId: string) {
   });
 }
 
-/** Sign the user out on every device, then start a fresh session here. */
+/**
+ * Sign the user out on every device and revoke their MCP tokens, then start a
+ * fresh session here. For a lost device or a recovered account.
+ */
 export async function restartSessions(userId: string) {
+  await db.delete(schema.mcpTokens).where(eq(schema.mcpTokens.userId, userId));
   await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
   await createSession(userId);
 }

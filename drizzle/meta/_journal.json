@@ -50,6 +50,13 @@
       "when": 1797632507245,
       "tag": "0006_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797632783349,
+      "tag": "0007_mcp_tokens",
+      "breakpoints": true
     }
   ]
 }

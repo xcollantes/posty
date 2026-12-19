@@ -297,15 +297,30 @@ export const credentialEvents = pgTable("credential_events", {
   createdAt: createdAt(),
 });
 
-/** Who did what to a post (lib/activity.ts). */
+/** Bearer tokens for /api/mcp (lib/mcp-tokens.ts). */
+export const mcpTokens = pgTable("mcp_tokens", {
+  mcpTokenId: uuid("mcp_token_id").primaryKey().defaultRandom(),
+  tokenHash: text("token_hash").notNull().unique(), // sha256
+  workspaceId: workspaceId("cascade"),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.userId, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  isDraftsOnly: boolean("is_drafts_only").notNull().default(false),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** Who did what: to posts, and anything changed over MCP (lib/activity.ts). */
 export const activityEvents = pgTable(
   "activity_events",
   {
     activityEventId: uuid("activity_event_id").primaryKey().defaultRandom(),
     workspaceId: workspaceId("cascade"),
     userId: uuid("user_id").references(() => users.userId, { onDelete: "set null" }),
-    action: text("action").notNull(),
-    postId: uuid("post_id").notNull(), // no foreign key: the log outlives the post
+    action: text("action").notNull(), // a key of ACTIVITY, or an MCP tool's name
+    postId: uuid("post_id"), // no foreign key: the log outlives the post
+    via: text("via"), // the MCP token's name; null in the UI
     createdAt: createdAt(),
   },
   (t) => [index("activity_events_post").on(t.postId)],

@@ -210,9 +210,12 @@ instead and `/api/mcp` returns `401`.
 
 Posty serves an [MCP](https://modelcontextprotocol.io) endpoint at
 `/api/mcp`, so Claude Code (or any MCP client on your tailnet) can do most of
-what the UI does. Posts are made as the `ADMIN_EMAIL` user. Tools that list
-or create things take a `workspaceId` from `list_workspaces`, so Claude can't
-post to the wrong company by default.
+what the UI does. Each token belongs to one workspace and to the user who made
+it: it can't reach another workspace, and can't do more than that user can. A
+member who needs approval needs it here too, and a **drafts only** token can't
+schedule, publish or change anything past a draft. What a token changes shows
+in the post's history under the token's name. Removing one of your passkeys, or
+signing in with a sign-in link, revokes your tokens along with your sessions.
 
 | Area       | Tools                                                                                                                   |
 |------------|-------------------------------------------------------------------------------------------------------------------------|
@@ -247,19 +250,21 @@ record, because only the browser can read those.
 
 ### Setup
 
-1. Put a token in `.env`, then run `docker compose up -d`:
-
-   ```bash
-   openssl rand -base64 32   # paste as MCP_TOKEN
-   ```
+1. In **Settings → MCP tokens**, pick a workspace and make a token. It's shown
+   once. For another workspace, make another token and add it as a second
+   server, such as `posty-acme`.
 
 2. On a machine on your tailnet, add the server to Claude Code:
 
    ```bash
    claude mcp add --transport http --scope user posty \
      https://posty.<your-tailnet>.ts.net/api/mcp \
-     --header "Authorization: Bearer <MCP_TOKEN>"
+     --header "Authorization: Bearer <token>"
    ```
+
+   Coming from `MCP_TOKEN` in `.env`? It still works in this version, for
+   every workspace, and stops in the next one. Make tokens for what uses it,
+   then blank it and run `docker compose up -d`.
 
 3. **From your phone**: on that machine, run `claude remote-control` (or
    set `"remoteControlAtStartup": true` in `~/.claude/settings.json`). In
@@ -276,8 +281,9 @@ Funnel opens the whole host to the internet, but Posty answers only
 `/api/mcp`, which needs the token, and `/media/*` there. Everything else
 returns `404`.
 
-1. Use a long random `MCP_TOKEN` (step 1 above). Anyone who has it can post
-   to every account.
+1. Make a separate token for the cloud (step 1 above), and tick **Drafts only**
+   unless it has to publish. Anyone who has it can do what it can, until you
+   revoke it. Blank the old `MCP_TOKEN` if you have one.
 2. In the Tailscale admin console, under **Access controls**, allow Funnel
    for the tag:
 
@@ -294,7 +300,7 @@ returns `404`.
      repo's `.mcp.json` reads it.
    - Under **Network secrets**, add a secret for
      `posty.<your-tailnet>.ts.net` with header `Authorization`, prefix
-     `Bearer` and your `MCP_TOKEN` as the value. Anthropic's proxy adds
+     `Bearer` and the token as the value. Anthropic's proxy adds
      the header, so the token never enters the session.
 5. Start a cloud session on this repo and run `/mcp`. `posty-cloud` should
    be connected.
