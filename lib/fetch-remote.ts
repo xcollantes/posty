@@ -91,7 +91,7 @@ function open(url: URL, allow: Allow, signal: AbortSignal): Promise<http.Incomin
 export async function fetchRemote(
   rawUrl: string,
   { allow = isPublicIp, timeoutMs = TIMEOUT_MS }: { allow?: Allow; timeoutMs?: number } = {},
-): Promise<{ body: ReadableStream<Uint8Array>; name: string }> {
+): Promise<{ body: ReadableStream<Uint8Array>; name: string; url: string; contentType: string }> {
   // Reason: covers the whole download, so a server dripping bytes can't hold it open.
   const signal = AbortSignal.timeout(timeoutMs);
   let url = new URL(rawUrl);
@@ -110,9 +110,24 @@ export async function fetchRemote(
     return {
       body: Readable.toWeb(res) as ReadableStream<Uint8Array>,
       name: decodeName(url.pathname),
+      url: url.toString(),
+      contentType: res.headers["content-type"] ?? "",
     };
   }
   throw new Error(`Too many redirects (more than ${MAX_REDIRECTS})`);
+}
+
+/** The first `maxBytes` of a body. Stops downloading once it has them. */
+export async function readUpTo(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // Reason: leaving the loop early cancels the stream, which closes the socket.
+  for await (const chunk of Readable.fromWeb(body as import("node:stream/web").ReadableStream)) {
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size >= maxBytes) break;
+  }
+  return Buffer.concat(chunks).subarray(0, maxBytes);
 }
 
 function decodeName(pathname: string): string {

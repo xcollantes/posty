@@ -318,6 +318,9 @@ With Funnel on:
 - **Passkeys are tied to `APP_URL`'s hostname.** Changing it (say, renaming
   the tailnet) stops every passkey working; get back in with the
   `signin-link` command above.
+- **Photo metadata**: uploads lose their EXIF data, GPS position included.
+  Clean images uploaded before Posty did this with
+  `docker compose exec app node dist/scripts/strip-metadata.mjs`.
 - **Audit log**: every change to app credentials is a row in
   `credential_events`:
 
@@ -411,7 +414,7 @@ docker compose exec db psql -U posty -c "
 - **Pinterest** pins are visible only to you until the app gets Standard
   access.
 - **Video** isn't transcoded. Upload files that already meet each network's
-  specs.
+  specs. Metadata stays in too, so a phone video can hold its GPS position.
 - **Untested against live APIs**: the network code follows each network's
   docs (checked 2026-11-03) and has mocked tests. Try each network with a
   real account before relying on it.

@@ -1,4 +1,6 @@
 /** Minimal OpenGraph fetch for link cards (Bluesky, LinkedIn). */
+import { fetchRemote, readUpTo } from "@/lib/fetch-remote";
+
 export type OpenGraph = { url: string; title: string; description: string; image: string | null };
 
 function meta(html: string, prop: string): string | null {
@@ -13,19 +15,37 @@ function meta(html: string, prop: string): string | null {
 const decode = (s: string) =>
   s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 
-export async function fetchOpenGraph(url: string): Promise<OpenGraph | null> {
+const TIMEOUT_MS = 8000;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Both fetches go through fetchRemote: the link comes from the post's text and
+ * what it returns gets published, so it must not reach internal hosts.
+ */
+export async function fetchOpenGraph(
+  link: string,
+  opts: { allow?: (ip: string) => boolean } = {},
+): Promise<OpenGraph | null> {
   try {
-    const res = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; PostyBot/1.0)", Accept: "text/html" },
-      signal: AbortSignal.timeout(8000),
-      redirect: "follow",
-    });
-    if (!res.ok || !res.headers.get("content-type")?.includes("html")) return null;
-    const html = (await res.text()).slice(0, 500_000);
-    const title = meta(html, "og:title") ?? /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() ?? url;
+    const { body, url, contentType } = await fetchRemote(link, { ...opts, timeoutMs: TIMEOUT_MS });
+    if (!contentType.includes("html")) {
+      await body.cancel();
+      return null;
+    }
+    const html = (await readUpTo(body, 500_000)).toString("utf8");
+    const title = meta(html, "og:title") ?? /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() ?? link;
     const description = meta(html, "og:description") ?? meta(html, "description") ?? "";
     const image = meta(html, "og:image");
-    return { url, title: decode(title), description, image: image ? new URL(image, res.url).toString() : null };
+    return { url: link, title: decode(title), description, image: image ? new URL(image, url).toString() : null };
+  } catch {
+    return null;
+  }
+}
+
+/** The bytes of a card's image, or null. A cut-off image fails to decode later. */
+export async function fetchCardImage(url: string): Promise<Buffer | null> {
+  try {
+    return await readUpTo((await fetchRemote(url, { timeoutMs: TIMEOUT_MS })).body, MAX_IMAGE_BYTES);
   } catch {
     return null;
   }

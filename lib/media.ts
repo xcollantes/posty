@@ -138,6 +138,37 @@ async function readHead(filePath: string): Promise<Buffer> {
   }
 }
 
+/**
+ * Rewrite a still image without its EXIF, XMP, IPTC and text chunks, which can
+ * hold where a photo was taken: not every network strips them. Returns the new
+ * size, or null when there was nothing to remove and the file wasn't touched.
+ */
+export async function stripMetadata(filePath: string, mime: string): Promise<number | null> {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) return null;
+  const meta = await sharp(filePath).metadata();
+  if (!meta.exif && !meta.xmp && !meta.iptc && !meta.comments?.length) return null;
+  const isAnimated = (meta.pages ?? 1) > 1;
+  // Reason: failOn none, so a slightly damaged photo still uploads.
+  let img = sharp(filePath, { animated: isAnimated, failOn: "none" }).keepIccProfile();
+  // The orientation tag goes too, so bake it in. sharp can't rotate animations.
+  if (!isAnimated) img = img.rotate();
+  if (mime === "image/jpeg") {
+    img = img.jpeg({ quality: 95, chromaSubsampling: meta.chromaSubsampling === "4:4:4" ? "4:4:4" : "4:2:0" });
+  } else if (mime === "image/webp") img = img.webp({ quality: 95 });
+  else img = img.png();
+
+  // MEDIA_NAME_RE refuses .tmp, and the rename swaps the file in one step.
+  const tmp = `${filePath}.tmp`;
+  try {
+    const { size } = await img.toFile(tmp);
+    await rename(tmp, filePath);
+    return size;
+  } catch (err) {
+    await rm(tmp, { force: true });
+    throw err;
+  }
+}
+
 export async function saveUpload(input: UploadInput): Promise<Row> {
   await mkdir(mediaDir(), { recursive: true });
   const mediaId = crypto.randomUUID();
@@ -169,6 +200,7 @@ export async function saveUpload(input: UploadInput): Promise<Row> {
       const meta = await sharp(partPath).metadata();
       width = meta.autoOrient?.width ?? meta.width ?? null;
       height = meta.autoOrient?.height ?? meta.height ?? null;
+      size = (await stripMetadata(partPath, mime)) ?? size;
     }
 
     const fileName = `${mediaId}.${MIME_EXT[mime]}`;

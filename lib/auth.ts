@@ -9,6 +9,9 @@ import { appUrl } from "@/lib/env";
 const COOKIE = "posty_session";
 const SESSION_DAYS = 30;
 
+/** What an action answers when stepUpFresh() is false. */
+export const STEP_UP = "Confirm it's you with your passkey, then try again.";
+
 export type CurrentUser = { userId: string; email: string; name: string; timezone: string };
 
 export async function createSession(userId: string) {

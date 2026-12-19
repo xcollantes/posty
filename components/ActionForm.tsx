@@ -49,6 +49,7 @@ export function ActionButton({
   title,
   confirm,
   className = "danger-btn text-sm",
+  stepUp = false,
 }: {
   action: () => Promise<unknown>;
   label: React.ReactNode;
@@ -56,19 +57,24 @@ export function ActionButton({
   title?: string;
   confirm?: string;
   className?: string;
+  /** Confirm it's you with a passkey first (the action checks it too). */
+  stepUp?: boolean;
 }) {
+  const [state, formAction, pending] = useActionState(async (): Promise<State> => {
+    const confirmed: State = stepUp ? await ensureStepUp() : undefined;
+    return confirmed?.error ? confirmed : ((await action()) as State);
+  }, undefined);
   return (
     <form
-      action={async () => {
-        await action();
-      }}
+      action={formAction}
       onSubmit={(e) => {
         if (confirm && !window.confirm(confirm)) e.preventDefault();
       }}
     >
-      <button className={className} title={title} aria-label={title}>
+      <button className={className} title={title} aria-label={title} disabled={pending}>
         {label}
       </button>
+      {state?.error && <p role="alert" className="mt-1 max-w-xs text-xs text-danger">{state.error}</p>}
     </form>
   );
 }
