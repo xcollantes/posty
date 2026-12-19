@@ -1,6 +1,6 @@
 # Connecting networks
 
-Bluesky, Mastodon, Telegram and XenForo forums connect from Posty's
+Bluesky, Mastodon, Telegram, Discord and XenForo forums connect from Posty's
 **Accounts** page in a minute. Every other network needs a developer app that
 you create once and own.
 Pick a guide:
@@ -21,6 +21,7 @@ Pick a guide:
 | [Bluesky](#bluesky)               | an app password                               |
 | [Mastodon](#mastodon)             | your instance's name                          |
 | [Telegram](#telegram)             | a bot, made in Telegram                       |
+| [Discord](#discord)               | a webhook, made in the channel's settings     |
 | [XenForo forums](#xenforo-forums) | your forum username and password              |
 
 Instagram, Threads and Facebook video also need the
@@ -71,6 +72,7 @@ Every network can have several accounts: click Connect again for each one.
   Connect again and select them in the dialog.
 - **Bluesky**: enter the other handle and its app password.
 - **Telegram**: enter the other channel. One bot can post to all of them.
+- **Discord**: make a webhook in the other channel and enter its URL.
 - In Meta **Development** mode, every extra Instagram or Threads account
   needs its own tester role on the app, the same way you added your first
   one ([Instagram](instagram.md), [Threads](threads.md)).
@@ -124,6 +126,30 @@ until it's tapped, or block forwarding and saving.
   its own.
 - Videos and GIFs can be 50 MB. Bigger photos are shrunk to fit.
 - Analytics has no numbers for Telegram: bots can't read a post's views.
+
+## Discord
+
+No developer app or bot needed. Each webhook posts to one channel. You need
+the **Manage Webhooks** permission there.
+
+1. In Discord, open **Edit Channel → Integrations → Webhooks** and click
+   **New Webhook**. Its name and picture are what people see on your posts,
+   and the name is how Posty lists the account.
+2. Click **Copy Webhook URL**. Anyone with the URL can post to the channel,
+   so keep it private.
+3. In Posty, open **Accounts**. In the Discord card, paste the URL and click
+   **Connect**.
+
+In a forum channel, fill in **Forum post title**: every post starts a new
+one. In any other channel, leave it empty.
+
+- `@everyone`, `@here` and mentions don't notify anyone unless you turn that
+  on for the post.
+- Text can be 2,000 characters, with up to 10 images and videos. Images keep
+  their alt text.
+- Each file can be 20 MB, or more if the server has boosts. Bigger images are
+  shrunk to fit.
+- Analytics counts reactions as likes.
 
 ## XenForo forums
 

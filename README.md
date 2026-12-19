@@ -2,10 +2,10 @@
 
 Write a post once and publish it to Facebook Pages, Instagram, Threads, X,
 LinkedIn, Pinterest, YouTube, TikTok, DeviantArt, Fanvue, Bluesky, Mastodon,
-Telegram and XenForo forums. For Patreon, which has no way for apps to post,
-it reminds you when a post is due and has everything ready to paste. Posty is
-a self-hosted scheduler in the spirit of Buffer and Mixpost. It runs in Docker
-and is reachable only from your own Tailscale network.
+Telegram, Discord and XenForo forums. For Patreon, which has no way for apps
+to post, it reminds you when a post is due and has everything ready to paste.
+Posty is a self-hosted scheduler in the spirit of Buffer and Mixpost. It runs
+in Docker and is reachable only from your own Tailscale network.
 
 ![The Posty composer: one post going to five accounts, with a live
 Instagram preview](docs/images/composer.png)
@@ -61,7 +61,7 @@ days](docs/images/calendar.png)
 - **One command**: `docker compose up -d`. Postgres is the only dependency,
   with no Redis and no open ports.
 - **A guide for every network**, step by step with screenshots. Bluesky,
-  Mastodon and Telegram need no developer app at all.
+  Mastodon, Telegram and Discord need no developer app at all.
 - **Tokens stay fresh**: the worker renews them in the background. Only
   LinkedIn asks you to reconnect, every 60 days.
 
@@ -166,8 +166,8 @@ workspace that uses them. Skip this step if you don't use them.
 
 ### 5. Connect your accounts
 
-Open **Accounts** in Posty. Bluesky, Mastodon, Telegram and XenForo forums
-connect right there. Every other network needs a developer app first:
+Open **Accounts** in Posty. Bluesky, Mastodon, Telegram, Discord and XenForo
+forums connect right there. Every other network needs a developer app first:
 
 | Guide                                             | You need                          |
 |---------------------------------------------------|-----------------------------------|
@@ -185,6 +185,7 @@ connect right there. Every other network needs a developer app first:
 | [Bluesky](docs/networks.md#bluesky)               | an app password, no developer app |
 | [Mastodon](docs/networks.md#mastodon)             | your instance's name, no app      |
 | [Telegram](docs/networks.md#telegram)             | a bot you make in Telegram        |
+| [Discord](docs/networks.md#discord)               | a webhook for the channel         |
 | [XenForo forums](docs/networks.md#xenforo-forums) | your forum login, no app          |
 
 Each guide tells you which keys to paste into **Accounts → App

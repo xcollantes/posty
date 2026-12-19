@@ -71,6 +71,23 @@ export function telegramErrors(text: string, media: { kind: string; mime: string
   return errors;
 }
 
+// ---------------------------------------------------------------- Discord
+
+export const DISCORD_OPTIONS: OptionField[] = [
+  { key: "title", label: "Forum post title", type: "text", help: "Only for a forum channel, which needs one. Up to 100 characters." },
+  check("ping", "Let @everyone, @here and role mentions notify people"),
+  check("silent", "Send without a notification"),
+  check("noPreview", "Hide link previews"),
+];
+
+/** Rules the general limits don't cover. */
+export function discordErrors(options: Options, media: unknown[]): string[] {
+  const errors: string[] = [];
+  if (media.length > 10) errors.push("Discord: at most 10 images and videos together");
+  if (codePoints(options.title ?? "") > 100) errors.push("Discord: Forum post title is over 100 characters");
+  return errors;
+}
+
 // ---------------------------------------------------------------- DeviantArt
 
 const COMMAS = "Separate several with commas.";
