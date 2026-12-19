@@ -36,8 +36,24 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
   timezone: text("timezone").notNull().default("UTC"),
+  // owner: everything everywhere. member: only the workspaces in workspace_members.
+  role: text("role").$type<"owner" | "member">().notNull().default("member"),
   createdAt: createdAt(),
 });
+
+/** Which workspaces a member can open. Owners have no rows here. */
+export const workspaceMembers = pgTable(
+  "workspace_members",
+  {
+    workspaceId: workspaceId("cascade"),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.userId, { onDelete: "cascade" }),
+    // Without it, their posts wait for someone who has it.
+    canPublish: boolean("can_publish").notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId] })],
+);
 
 export const sessions = pgTable("sessions", {
   sessionId: text("session_id").primaryKey(), // sha256 of the cookie token
@@ -115,7 +131,7 @@ export type PostContent = { parts: PostPart[] };
 export const posts = pgTable("posts", {
   postId: uuid("post_id").primaryKey().defaultRandom(),
   workspaceId: workspaceId("restrict"),
-  // draft | scheduled | published | partial | failed
+  // draft | pending_approval | scheduled | published | partial | failed
   status: text("status").notNull().default("draft"),
   scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
   content: jsonb("content").$type<PostContent>().notNull(),
@@ -280,6 +296,20 @@ export const credentialEvents = pgTable("credential_events", {
   userId: uuid("user_id").references(() => users.userId, { onDelete: "set null" }),
   createdAt: createdAt(),
 });
+
+/** Who did what to a post (lib/activity.ts). */
+export const activityEvents = pgTable(
+  "activity_events",
+  {
+    activityEventId: uuid("activity_event_id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId("cascade"),
+    userId: uuid("user_id").references(() => users.userId, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    postId: uuid("post_id").notNull(), // no foreign key: the log outlives the post
+    createdAt: createdAt(),
+  },
+  (t) => [index("activity_events_post").on(t.postId)],
+);
 
 /** Small key/value store, e.g. one-time migration flags. */
 export const appSettings = pgTable("app_settings", {

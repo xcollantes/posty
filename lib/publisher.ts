@@ -6,6 +6,7 @@ import { loadMedia } from "@/lib/media";
 import { getNetwork } from "@/lib/networks";
 import { NetworkError } from "@/lib/networks/http";
 import type { PublishResult } from "@/lib/networks/types";
+import { notify } from "@/lib/notify";
 
 const MAX_ATTEMPTS = 3;
 const STUCK_MINUTES = 15;
@@ -45,18 +46,6 @@ export async function rollupPost(postId: string) {
   const ok = targets.filter((t) => t.status === "published").length;
   const status = ok === targets.length ? "published" : ok === 0 ? "failed" : "partial";
   await db.update(schema.posts).set({ status, updatedAt: new Date() }).where(eq(schema.posts.postId, postId));
-}
-
-async function notify(text: string) {
-  const hook = process.env.NOTIFY_WEBHOOK_URL;
-  if (!hook) return;
-  // Slack uses `text`, Discord uses `content`; sending both covers both.
-  await fetch(hook, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, content: text }),
-    signal: AbortSignal.timeout(10_000),
-  }).catch((e) => log(`notify failed: ${e}`));
 }
 
 /** You've finished a waiting post on the network yourself. */

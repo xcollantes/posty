@@ -3,7 +3,7 @@
 import { count, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { requireUser, STEP_UP, stepUpFresh } from "@/lib/auth";
+import { requireOwner, requireUser, STEP_UP, stepUpFresh } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { appUrl } from "@/lib/env";
 import { WORKSPACE_COOKIE } from "@/lib/workspaces";
@@ -23,7 +23,7 @@ export async function switchWorkspace(workspaceId: string) {
 }
 
 export async function createWorkspace(_prev: FormState, form: FormData): Promise<FormState> {
-  await requireUser();
+  await requireOwner();
   const name = nameOf(form);
   if (!name) return { error: "Name is required" };
   try {
@@ -36,7 +36,7 @@ export async function createWorkspace(_prev: FormState, form: FormData): Promise
 }
 
 export async function renameWorkspace(workspaceId: string, _prev: FormState, form: FormData): Promise<FormState> {
-  await requireUser();
+  await requireOwner();
   const name = nameOf(form);
   if (!name) return { error: "Name is required" };
   try {
@@ -50,7 +50,7 @@ export async function renameWorkspace(workspaceId: string, _prev: FormState, for
 
 /** Foreign keys refuse this while the workspace has accounts, posts, ideas or media. */
 export async function deleteWorkspace(workspaceId: string): Promise<FormState> {
-  await requireUser();
+  await requireOwner();
   if (!(await stepUpFresh())) return { error: STEP_UP };
   const [{ n }] = await db.select({ n: count() }).from(schema.workspaces);
   if (n <= 1) return { error: "The last workspace can't be deleted" };

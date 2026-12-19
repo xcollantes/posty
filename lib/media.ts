@@ -249,6 +249,38 @@ export function readUploadGrant(token: string | null): { workspaceId: string; na
   return grant?.purpose === UPLOAD_PURPOSE ? grant : null;
 }
 
+// Reason: Postgres takes a UUID in any case, but a text match doesn't. Through
+// uuid, the id reads the way posts and ideas store it.
+const likeId = (mediaId: string) => sql`'%' || ${mediaId}::uuid::text || '%'`;
+
+/** SQL for "this post, or one account's version of it, uses this file". */
+const postUses = (mediaId: string) => sql`(content::text like ${likeId(mediaId)}
+  or exists (select 1 from post_targets t where t.post_id = posts.post_id and t.content_override::text like ${likeId(mediaId)}))`;
+
+/**
+ * Change a file's alt text. It's published with the post, so without
+ * `canPublish` it can't change under an approved one (or a failed one, which
+ * Retry sends as it is), and changing it makes an approver look again at a post
+ * that's waiting.
+ */
+export async function setAltText(mediaId: string, altText: string, canPublish: boolean): Promise<{ row?: Row; error?: string }> {
+  return db.transaction(async (tx) => {
+    // Locked, so an approval can't land between the check and the change.
+    const posts = await tx.execute<{ status: string }>(sql`
+      select status from posts where status in ('pending_approval', 'scheduled', 'failed', 'partial') and ${postUses(mediaId)} for update`);
+    if (!canPublish && posts.some((p) => p.status !== "pending_approval")) {
+      return { error: "An approved post uses this file. Ask someone who can publish to change its alt text." };
+    }
+    await tx.execute(sql`update posts set updated_at = now() where status = 'pending_approval' and ${postUses(mediaId)}`);
+    const [row] = await tx
+      .update(schema.media)
+      .set({ altText: altText.slice(0, MAX_ALT_TEXT) })
+      .where(eq(schema.media.mediaId, mediaId))
+      .returning();
+    return row ? { row } : { error: "File not found" };
+  });
+}
+
 /**
  * Delete a file unless an idea or a post that can still go out needs it.
  * Failed and partial posts count: Retry would otherwise publish them without it.
@@ -256,9 +288,8 @@ export function readUploadGrant(token: string | null): { workspaceId: string; na
 export async function deleteMediaIfUnused(mediaId: string): Promise<{ error?: string }> {
   const [used] = await db.execute<{ n: number }>(sql`
     select (select count(*) from posts
-      where status in ('draft', 'scheduled', 'failed', 'partial') and (content::text like ${"%" + mediaId + "%"}
-        or exists (select 1 from post_targets t where t.post_id = posts.post_id and t.content_override::text like ${"%" + mediaId + "%"})))
-      + (select count(*) from ideas where media_ids::text like ${"%" + mediaId + "%"}) as n`);
+      where status in ('draft', 'pending_approval', 'scheduled', 'failed', 'partial') and ${postUses(mediaId)})
+      + (select count(*) from ideas where media_ids::text like ${likeId(mediaId)}) as n`);
   if (Number(used.n) > 0) return { error: "Used by an idea or a post that hasn't fully gone out" };
   const [row] = await db.delete(schema.media).where(eq(schema.media.mediaId, mediaId)).returning();
   if (row) await deleteMediaFiles(row.fileName);

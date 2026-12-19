@@ -7,12 +7,14 @@ import { Page } from "@/components/ui";
 import { db, schema } from "@/lib/db";
 import { NETWORKS, type NetworkId } from "@/lib/networks/catalog";
 import { requireWorkspace } from "@/lib/workspaces";
+import { ApproveButton } from "./ApproveButton";
 import { PostActions } from "./PostActions";
 
 export const metadata: Metadata = { title: "Posts" };
 
 const TABS = {
   scheduled: { label: "Scheduled", statuses: ["scheduled"], empty: "Nothing scheduled." },
+  approval: { label: "Needs approval", statuses: ["pending_approval"], empty: "Nothing waiting for approval." },
   drafts: { label: "Drafts", statuses: ["draft"], empty: "No drafts." },
   published: { label: "Published", statuses: ["published", "partial"], empty: "Nothing published yet." },
   failed: { label: "Failed", statuses: ["failed", "partial"], empty: "No failed posts." },
@@ -30,7 +32,7 @@ const TARGET_STATUS: Record<string, { label: string; className: string }> = {
 };
 
 export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
-  const { user, workspaceId } = await requireWorkspace();
+  const { user, workspaceId, canPublish } = await requireWorkspace();
   const sp = await searchParams;
   const tab: Tab = (sp.status as Tab) in TABS ? (sp.status as Tab) : "scheduled";
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
@@ -70,7 +72,7 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
       .select()
       .from(schema.posts)
       .where(and(...filters))
-      .orderBy(tab === "scheduled" ? asc(schema.posts.scheduledAt) : desc(schema.posts.updatedAt))
+      .orderBy(tab === "scheduled" || tab === "approval" ? asc(schema.posts.scheduledAt) : desc(schema.posts.updatedAt))
       .limit(100),
     // Reason: every workspace's, so old posts on an account that has moved keep its name.
     db.select().from(schema.socialAccounts).orderBy(asc(schema.socialAccounts.name)),
@@ -96,6 +98,8 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
   const tagById = new Map(tags.map((t) => [t.tagId, t]));
   const byStatus = Object.fromEntries(counts.map((c) => [c.status, c.n]));
   const tabCount = (t: Tab) => TABS[t].statuses.reduce((n, s) => n + (byStatus[s] ?? 0), 0);
+  // Someone who publishes everything themselves never needs the approval tab.
+  const tabs = (Object.keys(TABS) as Tab[]).filter((t) => t !== "approval" || !canPublish || t === tab || tabCount(t) > 0);
   const fmt = new Intl.DateTimeFormat("en", {
     month: "short",
     day: "numeric",
@@ -110,7 +114,7 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
           <nav className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-soft p-1 [scrollbar-width:none]">
-            {(Object.keys(TABS) as Tab[]).map((t) => (
+            {tabs.map((t) => (
               <Link
                 key={t}
                 href={`/posts?status=${t}`}
@@ -205,7 +209,9 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
                       {post.scheduledAt ? (
                         fmt.format(post.scheduledAt)
                       ) : (
-                        <span className="font-normal text-muted">No date</span>
+                        <span className="font-normal text-muted">
+                          {post.status === "pending_approval" ? "When approved" : "No date"}
+                        </span>
                       )}
                     </td>
                     <td className={CELL}>
@@ -303,7 +309,14 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
                       </ul>
                     </td>
                     <td className={CELL}>
-                      <PostActions postId={post.postId} status={post.status} />
+                      {canPublish && post.status === "pending_approval" && (
+                        <ApproveButton
+                          postId={post.postId}
+                          updatedAt={post.updatedAt.toISOString()}
+                          goesNow={!post.scheduledAt}
+                        />
+                      )}
+                      <PostActions postId={post.postId} status={post.status} canPublish={canPublish} />
                     </td>
                   </tr>
                 );

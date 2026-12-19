@@ -7,9 +7,9 @@ import { composerData } from "./data";
 export const metadata: Metadata = { title: "New post" };
 
 export default async function NewPostPage({ searchParams }: PageProps<"/compose">) {
-  const { user, workspaceId } = await requireWorkspace();
+  const { user, workspaceId, canPublish } = await requireWorkspace();
   const { at, account } = await searchParams;
-  const data = await composerData(workspaceId, user.timezone);
+  const data = await composerData(workspaceId, user.timezone, canPublish);
   return (
     <Page title="New post">
       <Composer

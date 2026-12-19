@@ -14,6 +14,7 @@ import {
   loadMedia,
   MAX_ALT_TEXT,
   saveUpload,
+  setAltText,
   toItem,
   UPLOAD_GRANT_SECONDS,
   type MediaItem,
@@ -166,7 +167,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
       input.mode === "draft" && input.targets.length ? await validateTargets(input.targets, input.parts) : [];
     return json({
       postId: result.postId,
-      status: input.mode === "draft" ? "draft" : "scheduled",
+      status: result.status,
       scheduledAt: result.scheduledAt,
       ...(warnings.length ? { warnings } : {}),
     });
@@ -269,11 +270,12 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
     {
       description:
         "List posts, with each account's status, live URL and error. Filter by status, accounts, tags and dates. " +
+        "pending_approval posts wait for a person to approve them in Posty. " +
         "An account status of todo means the post is due and the user has to finish it on that network by hand. " +
         "Set includeMetrics only when asked about performance. For totals, use get_post_metrics.",
       inputSchema: z.object({
         ...workspace,
-        status: z.array(z.enum(["draft", "scheduled", "published", "partial", "failed"])).optional(),
+        status: z.array(z.enum(["draft", "pending_approval", "scheduled", "published", "partial", "failed"])).optional(),
         accountIds: z.array(z.uuid()).optional(),
         tags: tagNames.optional(),
         scheduledFrom: iso.optional(),
@@ -399,7 +401,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
       description:
         "Change a draft, scheduled or failed post. Anything you omit keeps its current value, including the schedule. " +
         "parts, targets and tags each replace the whole list when given. Posts that have already gone out, even in " +
-        "part, can't be edited: use get_post and create_post to make a new one.",
+        "part, can't be edited: use get_post and create_post to make a new one. A post waiting for approval keeps waiting.",
       inputSchema: z.object({
         postId: z.uuid(),
         parts: z.array(part).min(1).optional(),
@@ -414,8 +416,12 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
       if (!post) return fail("Post not found");
       const problems = await targetProblems(targets ?? []);
       if (problems.length) return fail(problems.join("\n"));
-      const nextMode = mode ?? (scheduledAt || post.status === "scheduled" ? "schedule" : "draft");
+      // Reason: approving is for a person who has looked at the post.
+      const waiting = post.status === "pending_approval";
+      if (waiting && mode === "draft") return fail("This post is waiting for approval. Only a person can approve it or take it back, in Posty.");
       const at = scheduledAt ?? post.scheduledAt;
+      const same = waiting && !at ? "now" : waiting || scheduledAt || post.status === "scheduled" ? "schedule" : "draft";
+      const nextMode = mode ?? same;
       // Reason: checks a stored time too, or re-saving an overdue post would send it at once.
       const problem = nextMode === "schedule" ? scheduleProblem(at) : null;
       if (problem) return fail(problem);
@@ -427,6 +433,7 @@ function registerPostTools(server: McpServer, user: CurrentUser) {
         tagIds: tags ? await tagIdsFor(tags, post.workspaceId) : post.tagIds,
         mode: nextMode,
         scheduledAt: at,
+        submit: waiting,
       });
     },
   );
@@ -608,8 +615,9 @@ function registerMediaTools(server: McpServer) {
       inputSchema: z.object({ mediaId: z.uuid(), altText: z.string().max(MAX_ALT_TEXT) }),
     },
     async ({ mediaId, altText: alt }) => {
-      const [row] = await db.update(schema.media).set({ altText: alt }).where(eq(schema.media.mediaId, mediaId)).returning();
-      return row ? json(mediaOut(toItem(row))) : fail("File not found");
+      // canPublish: MCP acts as an owner.
+      const { row, error } = await setAltText(mediaId, alt, true);
+      return row ? json(mediaOut(toItem(row))) : fail(error ?? "File not found");
     },
   );
 

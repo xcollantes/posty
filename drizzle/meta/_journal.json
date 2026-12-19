@@ -43,6 +43,13 @@
       "when": 1796628795482,
       "tag": "0005_vault",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797632507245,
+      "tag": "0006_roles",
+      "breakpoints": true
     }
   ]
 }

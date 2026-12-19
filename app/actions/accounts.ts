@@ -3,7 +3,7 @@
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { moveAccountTo, saveConnected, toAccount, withFreshToken } from "@/lib/accounts";
-import { requireUser, STEP_UP, stepUpFresh } from "@/lib/auth";
+import { requireOwner, STEP_UP, stepUpFresh } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { networks } from "@/lib/networks";
 import { isCredentialProvider, type NetworkId } from "@/lib/networks/catalog";
@@ -11,7 +11,7 @@ import { buildCredential, deleteCredential, getCredential, saveCredential } from
 import { activeWorkspaceId, listWorkspaces } from "@/lib/workspaces";
 
 export async function connectWithForm(networkId: string, values: Record<string, string>): Promise<{ error?: string }> {
-  await requireUser();
+  await requireOwner();
   const network = networks[networkId as NetworkId];
   if (!network || network.connect.kind !== "form") return { error: "Unknown network" };
   try {
@@ -25,7 +25,7 @@ export async function connectWithForm(networkId: string, values: Record<string, 
 }
 
 export async function disconnectAccount(socialAccountId: string): Promise<{ error?: string }> {
-  await requireUser();
+  await requireOwner();
   if (!(await stepUpFresh())) return { error: STEP_UP };
   // Cascades to post_targets; posts already published stay on the network.
   await db.delete(schema.socialAccounts).where(eq(schema.socialAccounts.socialAccountId, socialAccountId));
@@ -34,7 +34,7 @@ export async function disconnectAccount(socialAccountId: string): Promise<{ erro
 }
 
 export async function setAccountActive(socialAccountId: string, isActive: boolean) {
-  await requireUser();
+  await requireOwner();
   await db
     .update(schema.socialAccounts)
     .set({ isActive })
@@ -43,7 +43,7 @@ export async function setAccountActive(socialAccountId: string, isActive: boolea
 }
 
 export async function moveAccount(socialAccountId: string, workspaceId: string): Promise<{ error?: string }> {
-  await requireUser();
+  await requireOwner();
   const result = await moveAccountTo(socialAccountId, workspaceId);
   if (!result.error) revalidatePath("/", "layout");
   return result;
@@ -51,7 +51,7 @@ export async function moveAccount(socialAccountId: string, workspaceId: string):
 
 /** Reload network data (e.g. Pinterest boards) and test the token. */
 export async function refreshAccount(socialAccountId: string): Promise<{ error?: string }> {
-  await requireUser();
+  await requireOwner();
   try {
     const [row] = await db
       .select()
@@ -93,7 +93,7 @@ export async function saveCredentials(
   provider: string,
   values: Record<string, string>,
 ): Promise<CredentialResult> {
-  const user = await requireUser();
+  const user = await requireOwner();
   // Reason: Mastodon registrations (mastodon:<origin>) are written by connect only.
   if (!isCredentialProvider(provider)) return { error: "Unknown provider" };
   const refused = await refuseCredentialChange(workspaceId);
@@ -106,7 +106,7 @@ export async function saveCredentials(
 }
 
 export async function deleteCredentials(workspaceId: string, provider: string): Promise<CredentialResult> {
-  const user = await requireUser();
+  const user = await requireOwner();
   if (!isCredentialProvider(provider)) return { error: "Unknown provider" };
   const refused = await refuseCredentialChange(workspaceId);
   if (refused) return refused;

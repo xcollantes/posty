@@ -6,10 +6,10 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { deletePost, duplicatePost, retryPost } from "@/app/actions/posts";
 
-export function PostActions({ postId, status }: { postId: string; status: string }) {
+export function PostActions({ postId, status, canPublish }: { postId: string; status: string; canPublish: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const editable = status === "draft" || status === "scheduled" || status === "failed";
+  const editable = ["draft", "pending_approval", "scheduled", "failed"].includes(status);
   return (
     <div className="flex gap-0.5">
       {editable && (
@@ -17,7 +17,7 @@ export function PostActions({ postId, status }: { postId: string; status: string
           <Pencil className="size-4" />
         </Link>
       )}
-      {(status === "failed" || status === "partial") && (
+      {canPublish && (status === "failed" || status === "partial") && (
         <button
           className="icon-btn"
           aria-label="Retry"

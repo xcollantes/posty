@@ -6,13 +6,14 @@ import {
   deletePasskey,
   deleteUser,
   newSignInLink,
+  saveUserAccess,
   updateProfile,
 } from "@/app/actions/library";
 import { createWorkspace, deleteWorkspace, renameWorkspace } from "@/app/actions/workspaces";
 import { ActionButton, ActionForm } from "@/components/ActionForm";
 import { AddPasskey } from "@/components/AddPasskey";
 import { Card, Page } from "@/components/ui";
-import { requireUser } from "@/lib/auth";
+import { type CurrentUser, requireUser } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { listWorkspaces } from "@/lib/workspaces";
 
@@ -20,29 +21,13 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const me = await requireUser();
-  const users = await db.select().from(schema.users).orderBy(asc(schema.users.createdAt));
   const passkeys = await db
     .select()
     .from(schema.passkeys)
     .where(eq(schema.passkeys.userId, me.userId))
     .orderBy(asc(schema.passkeys.createdAt));
-  const enrolled = new Set(
-    (await db.selectDistinct({ userId: schema.passkeys.userId }).from(schema.passkeys)).map((r) => r.userId),
-  );
   const day = (d: Date) => d.toLocaleDateString("en-US", { dateStyle: "medium", timeZone: me.timezone });
   const zones = Intl.supportedValuesOf("timeZone");
-  // Only what blocks deleting a workspace (see the foreign keys in lib/db/schema.ts).
-  const [workspaces, itemCounts] = await Promise.all([
-    listWorkspaces(),
-    db.execute<{ workspace_id: string; n: number }>(sql`
-      select workspace_id, count(*)::int as n from (
-        select workspace_id from social_accounts
-        union all select workspace_id from posts
-        union all select workspace_id from ideas
-        union all select workspace_id from media
-      ) as items group by workspace_id`),
-  ]);
-  const items = new Map(itemCounts.map((c) => [c.workspace_id, c.n]));
   return (
     <Page title="Settings" description={`Signed in as ${me.email}.`}>
       <div className="grid gap-6 lg:grid-cols-2">
@@ -91,6 +76,86 @@ export default async function SettingsPage() {
           </div>
         </Card>
 
+        {me.role === "owner" && <OwnerSettings me={me} />}
+      </div>
+      <p className="hint mt-6">
+        Version{" "}
+        <a href={`https://github.com/xcollantes/posty/commit/${process.env.APP_VERSION}`} className="font-mono underline">
+          {process.env.APP_VERSION}
+        </a>
+      </p>
+    </Page>
+  );
+}
+
+type Access = Map<string, { canPublish: boolean }>;
+const plural = (n: number, word: string) => (n === 1 ? `1 ${word}` : `${n} ${word}s`);
+
+/** Role and workspaces for one user. library.ts's accessFrom reads these fields. */
+function AccessFields({
+  role,
+  workspaces,
+  current,
+}: {
+  role: "owner" | "member";
+  workspaces: { workspaceId: string; name: string }[];
+  current: Access;
+}) {
+  return (
+    // The workspaces only matter for members, so they hide while Owner is picked.
+    <div className="group space-y-4">
+      <label className="block text-sm font-semibold">
+        Role
+        <select name="role" defaultValue={role} className="input mt-1.5">
+          <option value="member">Member: only the workspaces below</option>
+          <option value="owner">Owner: every workspace, accounts, users and settings</option>
+        </select>
+      </label>
+      <div className="space-y-2 group-has-[option[value=owner]:checked]:hidden">
+        {workspaces.map((w) => {
+          const access = current.get(w.workspaceId);
+          return (
+            <label key={w.workspaceId} className="flex items-center gap-3 text-sm font-semibold">
+              <span className="min-w-0 flex-1 truncate">{w.name}</span>
+              <select
+                name={`access:${w.workspaceId}`}
+                defaultValue={access ? (access.canPublish ? "publish" : "write") : workspaces.length === 1 ? "write" : ""}
+                className="input w-auto"
+              >
+                <option value="">No access</option>
+                <option value="write">Writes, needs approval</option>
+                <option value="publish">Publishes and approves</option>
+              </select>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+async function OwnerSettings({ me }: { me: CurrentUser }) {
+  const [users, members, passkeyUsers, workspaces, itemCounts] = await Promise.all([
+    db.select().from(schema.users).orderBy(asc(schema.users.createdAt)),
+    db.select().from(schema.workspaceMembers),
+    db.selectDistinct({ userId: schema.passkeys.userId }).from(schema.passkeys),
+    listWorkspaces(),
+    // Only what blocks deleting a workspace (see the foreign keys in lib/db/schema.ts).
+    db.execute<{ workspace_id: string; n: number }>(sql`
+      select workspace_id, count(*)::int as n from (
+        select workspace_id from social_accounts
+        union all select workspace_id from posts
+        union all select workspace_id from ideas
+        union all select workspace_id from media
+      ) as items group by workspace_id`),
+  ]);
+  const enrolled = new Set(passkeyUsers.map((p) => p.userId));
+  const items = new Map(itemCounts.map((c) => [c.workspace_id, c.n]));
+  const accessOf = (userId: string): Access =>
+    new Map(members.filter((m) => m.userId === userId).map((m) => [m.workspaceId, m]));
+  const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
+  return (
+    <>
         <Card
           title="Workspaces"
           hint="One per company. Each has its own accounts, posts, ideas, media, tags, snippets, queue and app credentials. Changing a network's app means reconnecting that network's accounts."
@@ -146,6 +211,16 @@ export default async function SettingsPage() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{u.name || u.email}</p>
                   {u.name && <p className="truncate text-sm text-muted">{u.email}</p>}
+                  {u.userId !== me.userId && u.email !== adminEmail && (
+                    <details className="mt-1 text-sm">
+                      <summary className="cursor-pointer text-muted">
+                        {u.role === "owner" ? "Owner" : `Member of ${plural(accessOf(u.userId).size, "workspace")}`}
+                      </summary>
+                      <ActionForm action={saveUserAccess.bind(null, u.userId)} className="mt-3 space-y-4" stepUp>
+                        <AccessFields role={u.role} workspaces={workspaces} current={accessOf(u.userId)} />
+                      </ActionForm>
+                    </details>
+                  )}
                   {!enrolled.has(u.userId) && (
                     // Only until their first passkey; newSignInLink enforces it.
                     <ActionForm action={newSignInLink.bind(null, u.userId)} submitLabel="New sign-in link" className="mt-2" stepUp />
@@ -153,6 +228,8 @@ export default async function SettingsPage() {
                 </div>
                 {u.userId === me.userId ? (
                   <span className="chip bg-link/12 text-link">You</span>
+                ) : u.email === adminEmail ? (
+                  <span className="chip bg-soft text-muted">Admin</span>
                 ) : (
                   <ActionButton
                     action={deleteUser.bind(null, u.userId)}
@@ -178,15 +255,9 @@ export default async function SettingsPage() {
               Email
               <input name="email" type="email" className="input mt-1.5" required />
             </label>
+            <AccessFields role="member" workspaces={workspaces} current={new Map()} />
           </ActionForm>
         </Card>
-      </div>
-      <p className="hint mt-6">
-        Version{" "}
-        <a href={`https://github.com/xcollantes/posty/commit/${process.env.APP_VERSION}`} className="font-mono underline">
-          {process.env.APP_VERSION}
-        </a>
-      </p>
-    </Page>
+    </>
   );
 }

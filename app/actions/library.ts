@@ -13,13 +13,13 @@ import { and, count, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createSession, destroySession, markStepUp, requireUser, restartSessions, STEP_UP, stepUpFresh } from "@/lib/auth";
+import { createSession, destroySession, markStepUp, requireOwner, requireUser, restartSessions, STEP_UP, stepUpFresh } from "@/lib/auth";
 import { sign, unsign } from "@/lib/crypto";
 import { db, schema } from "@/lib/db";
 import { appUrl } from "@/lib/env";
-import { deleteMediaIfUnused, MAX_ALT_TEXT } from "@/lib/media";
+import { deleteMediaIfUnused, setAltText } from "@/lib/media";
 import { consumeSignInLink, findSignInLink, issueSignInLink, rp, SIGN_IN_LINK_DAYS } from "@/lib/passkeys";
-import { requireWorkspace } from "@/lib/workspaces";
+import { listWorkspaces, requireRow, requireWorkspace } from "@/lib/workspaces";
 
 type FormState = { error?: string; ok?: string } | undefined;
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -238,13 +238,15 @@ export async function logout() {
 
 // ---- Media ----
 
-export async function updateAltText(mediaId: string, altText: string) {
-  await requireUser();
-  await db.update(schema.media).set({ altText: altText.slice(0, MAX_ALT_TEXT) }).where(eq(schema.media.mediaId, mediaId));
+export async function updateAltText(mediaId: string, altText: string): Promise<{ error?: string }> {
+  const access = await requireRow("media", mediaId);
+  if (!access) return { error: "File not found" };
+  const { error } = await setAltText(mediaId, altText, access.canPublish);
+  return { error };
 }
 
 export async function deleteMedia(mediaId: string): Promise<{ error?: string }> {
-  await requireUser();
+  if (!(await requireRow("media", mediaId))) return { error: "File not found" };
   const result = await deleteMediaIfUnused(mediaId);
   if (!result.error) revalidatePath("/media-library");
   return result;
@@ -264,7 +266,7 @@ export async function createSnippet(_prev: FormState, form: FormData): Promise<F
 }
 
 export async function deleteSnippet(snippetId: string) {
-  await requireUser();
+  if (!(await requireRow("snippet", snippetId))) return;
   await db.delete(schema.snippets).where(eq(schema.snippets.snippetId, snippetId));
   revalidatePath("/snippets");
 }
@@ -283,7 +285,7 @@ export async function createTag(_prev: FormState, form: FormData): Promise<FormS
 }
 
 export async function deleteTag(tagId: string) {
-  await requireUser();
+  if (!(await requireRow("tag", tagId))) return;
   await db.delete(schema.tags).where(eq(schema.tags.tagId, tagId));
   revalidatePath("/tags");
 }
@@ -300,7 +302,7 @@ export async function addQueueSlot(_prev: FormState, form: FormData): Promise<Fo
 }
 
 export async function deleteQueueSlot(queueSlotId: string) {
-  await requireUser();
+  if (!(await requireRow("queueSlot", queueSlotId))) return;
   await db.delete(schema.queueSlots).where(eq(schema.queueSlots.queueSlotId, queueSlotId));
   revalidatePath("/queue");
 }
@@ -319,17 +321,64 @@ export async function updateProfile(_prev: FormState, form: FormData): Promise<F
   return { ok: "Saved" };
 }
 
-export async function createUser(_prev: FormState, form: FormData): Promise<FormState> {
-  await requireUser();
+type AccessInput = { role: "owner" | "member"; workspaces: { workspaceId: string; canPublish: boolean }[] };
+
+/** The role and workspaces picked in AccessFields. */
+async function accessFrom(form: FormData): Promise<AccessInput | { error: string }> {
+  if (str(form, "role") === "owner") return { role: "owner", workspaces: [] };
+  const workspaces = (await listWorkspaces()).flatMap(({ workspaceId }) => {
+    const level = str(form, `access:${workspaceId}`);
+    return level === "write" || level === "publish" ? [{ workspaceId, canPublish: level === "publish" }] : [];
+  });
+  return workspaces.length ? { role: "member", workspaces } : { error: "Give them at least one workspace" };
+}
+
+async function setAccess(tx: Pick<typeof db, "update" | "delete" | "insert">, userId: string, access: AccessInput) {
+  await tx.update(schema.users).set({ role: access.role }).where(eq(schema.users.userId, userId));
+  await tx.delete(schema.workspaceMembers).where(eq(schema.workspaceMembers.userId, userId));
+  if (access.workspaces.length) {
+    await tx.insert(schema.workspaceMembers).values(access.workspaces.map((w) => ({ ...w, userId })));
+  }
+}
+
+/** Why this user's access or account can't be changed here, or null. */
+async function protectedUser(me: string, userId: string): Promise<string | null> {
+  if (me === userId) return "Ask another owner to change your own account";
+  const [user] = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.userId, userId));
+  // Reason: MCP acts as this user, and it's the one the server's owner set up.
+  const isAdmin = user && user.email === process.env.ADMIN_EMAIL?.toLowerCase();
+  return isAdmin ? "That's the ADMIN_EMAIL user, who is always an owner" : null;
+}
+
+export async function saveUserAccess(userId: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const me = await requireOwner();
   if (!(await stepUpFresh())) return { error: STEP_UP };
+  const problem = await protectedUser(me.userId, userId);
+  if (problem) return { error: problem };
+  const access = await accessFrom(form);
+  if ("error" in access) return access;
+  await db.transaction((tx) => setAccess(tx, userId, access));
+  revalidatePath("/settings");
+  return { ok: "Saved" };
+}
+
+export async function createUser(_prev: FormState, form: FormData): Promise<FormState> {
+  await requireOwner();
+  if (!(await stepUpFresh())) return { error: STEP_UP };
+  const access = await accessFrom(form);
+  if ("error" in access) return access;
   const email = str(form, "email").toLowerCase();
   if (!/^[^@\s]+@[^@\s]+$/.test(email)) return { error: "Enter a valid email" };
   let userId: string;
   try {
-    [{ userId }] = await db
-      .insert(schema.users)
-      .values({ email, name: str(form, "name") || email.split("@")[0] })
-      .returning({ userId: schema.users.userId });
+    userId = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(schema.users)
+        .values({ email, name: str(form, "name") || email.split("@")[0] })
+        .returning({ userId: schema.users.userId });
+      await setAccess(tx, row.userId, access);
+      return row.userId;
+    });
   } catch {
     return { error: "That email is already in use" };
   }
@@ -343,7 +392,7 @@ export async function createUser(_prev: FormState, form: FormData): Promise<Form
  * them back in after losing every device takes server access (signin-link).
  */
 export async function newSignInLink(userId: string): Promise<FormState> {
-  await requireUser();
+  await requireOwner();
   // Reason: a link is a new passkey, so a stolen session could mint one.
   if (!(await stepUpFresh())) return { error: STEP_UP };
   const [{ n }] = await db.select({ n: count() }).from(schema.passkeys).where(eq(schema.passkeys.userId, userId));
@@ -353,12 +402,10 @@ export async function newSignInLink(userId: string): Promise<FormState> {
 }
 
 export async function deleteUser(userId: string): Promise<FormState> {
-  const me = await requireUser();
-  if (me.userId === userId) return { error: "You can't remove yourself" };
+  const me = await requireOwner();
   if (!(await stepUpFresh())) return { error: STEP_UP };
-  const [user] = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.userId, userId));
-  // Reason: MCP acts as this user, and it's the one the server's owner set up.
-  if (user && user.email === process.env.ADMIN_EMAIL?.toLowerCase()) return { error: "That's the ADMIN_EMAIL user, who can't be removed" };
+  const problem = await protectedUser(me.userId, userId);
+  if (problem) return { error: problem };
   await db.delete(schema.users).where(eq(schema.users.userId, userId));
   revalidatePath("/settings");
 }

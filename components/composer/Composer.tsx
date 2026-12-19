@@ -32,6 +32,8 @@ type Props = {
   nextSlot: string | null;
   /** The user's timezone, so server and browser format the slot the same way. */
   timezone: string;
+  /** Without it, the post goes to someone who can approve it. */
+  canPublish: boolean;
 };
 
 type When = "queue" | "time" | "now";
@@ -41,7 +43,7 @@ const defaultOptions = (acct: ComposerAccount) =>
     NETWORKS[acct.network].options.filter((f) => f.default).map((f) => [f.key, f.default!]),
   );
 
-export function Composer({ workspaceId, accounts, library, snippets, tags, initial, nextSlot, timezone }: Props) {
+export function Composer({ workspaceId, accounts, library, snippets, tags, initial, nextSlot, timezone, canPublish }: Props) {
   const router = useRouter();
   const byId = useMemo(() => new Map(accounts.map((a) => [a.socialAccountId, a])), [accounts]);
 
@@ -145,7 +147,7 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
     startTransition(async () => {
       const res = await savePost(input);
       if (!res.ok) setError(res.error);
-      else router.push(mode === "draft" ? "/posts?status=drafts" : "/posts?status=scheduled");
+      else router.push(`/posts?status=${{ draft: "drafts", pending_approval: "approval", scheduled: "scheduled" }[res.status]}`);
     });
   }
 
@@ -179,7 +181,7 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
     );
   }
 
-  const goLabel = when === "queue" ? "Add to queue" : when === "now" ? "Post now" : "Schedule";
+  const goLabel = !canPublish ? "Send for approval" : when === "queue" ? "Add to queue" : when === "now" ? "Post now" : "Schedule";
   const GoIcon = when === "queue" ? ListPlus : when === "now" ? Send : CalendarClock;
   const slotLabel = nextSlot
     ? new Intl.DateTimeFormat("en", {
@@ -327,7 +329,7 @@ export function Composer({ workspaceId, accounts, library, snippets, tags, initi
             </label>
             <label className="pill-check flex rounded-xl">
               <input type="radio" name="when" checked={when === "now"} onChange={() => setWhen("now")} />
-              Now
+              {canPublish ? "Now" : "As soon as it's approved"}
             </label>
           </div>
 

@@ -12,12 +12,13 @@ import { Nav } from "./Nav";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  await requireUser();
+  const user = await requireUser();
   const soon = daysFromNow(10);
   const [workspaces, workspaceId] = await Promise.all([listWorkspaces(), activeWorkspaceId()]);
   // Accounts that need attention: dead tokens, or LinkedIn tokens about to expire (no refresh).
   // Reason: across workspaces, so a dead token at another company isn't missed.
-  const attention = await db
+  // Only owners can reconnect, so only they're told.
+  const attention = user.role !== "owner" ? [] : await db
     .select({
       name: schema.socialAccounts.name,
       network: schema.socialAccounts.network,
