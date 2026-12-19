@@ -1,11 +1,12 @@
 # Posty
 
 Write a post once and publish it to Facebook Pages, Instagram, Threads, X,
-LinkedIn, Pinterest, YouTube, TikTok, DeviantArt, Fanvue, Bluesky, Mastodon,
-Telegram, Discord and XenForo forums. For Patreon, which has no way for apps
-to post, it reminds you when a post is due and has everything ready to paste.
-Posty is a self-hosted scheduler in the spirit of Buffer and Mixpost. It runs
-in Docker and is reachable only from your own Tailscale network.
+LinkedIn, Pinterest, YouTube, Google Business Profile, TikTok, DeviantArt,
+Fanvue, Bluesky, Mastodon, Telegram, Discord and XenForo forums. For Patreon,
+which has no way for apps to post, it reminds you when a post is due and has
+everything ready to paste. Posty is a self-hosted scheduler in the spirit of
+Buffer and Mixpost. It runs in Docker and is reachable only from your own
+Tailscale network.
 
 ![The Posty composer: one post going to five accounts, with a live
 Instagram preview](docs/images/composer.png)
@@ -77,8 +78,8 @@ account.
 > as in [step 2](#2-configure), then run
 > `docker compose -f compose.local.yml up -d --build` and
 > `docker compose -f compose.local.yml exec app node dist/scripts/signin-link.mjs you@example.com`,
-> and open the link it prints to create your passkey. Instagram, Threads and
-> Facebook video won't work there.
+> and open the link it prints to create your passkey. Instagram, Threads,
+> Facebook video and Google photos won't work there.
 
 ### 1. Prepare Tailscale
 
@@ -157,12 +158,13 @@ and manage app credentials, workspaces and users. Set `NOTIFY_WEBHOOK_URL` to
 hear about posts waiting for approval. Everyone who had a login before roles
 existed becomes an owner.
 
-### 4. Set up media hosting (Instagram, Threads, Facebook video)
+### 4. Set up media hosting (Instagram, Threads, Facebook video, Google)
 
-Meta fetches media by URL, so Posty needs a private Google Cloud Storage
-bucket for these three. Follow [docs/media-bucket.md](docs/media-bucket.md),
-then paste the bucket and key into **Accounts → Media bucket** in each
-workspace that uses them. Skip this step if you don't use them.
+Meta and Google Business Profile fetch media by URL, so Posty needs a private
+Google Cloud Storage bucket for these four. Follow
+[docs/media-bucket.md](docs/media-bucket.md), then paste the bucket and key
+into **Accounts → Media bucket** in each workspace that uses them. Skip this
+step if you don't use them.
 
 ### 5. Connect your accounts
 
@@ -178,6 +180,7 @@ forums connect right there. Every other network needs a developer app first:
 | [LinkedIn](docs/linkedin.md)                      | a LinkedIn Company Page           |
 | [Pinterest](docs/pinterest.md)                    | a Pinterest business account      |
 | [YouTube](docs/youtube.md)                        | a Google Cloud project            |
+| [Google Business Profile](docs/google-business.md) | Google's approval first          |
 | [TikTok](docs/tiktok.md)                          | a TikTok account                  |
 | [DeviantArt](docs/deviantart.md)                  | an account with a verified email  |
 | [Fanvue](docs/fanvue.md)                          | a Fanvue creator account          |
@@ -368,9 +371,9 @@ Versions before the vault kept `APP_KEY` and every network's app keys in
    network's app keys into the workspaces that have accounts on it.
    `docker compose logs app` lists what it did. If `APP_KEY` is wrong or
    missing, nothing changes and the app doesn't start.
-3. In each workspace that posts to Instagram, Threads or Facebook video,
-   paste the bucket and key into **Accounts → Media bucket**. The key file
-   isn't imported automatically.
+3. In each workspace that posts to Instagram, Threads, Facebook video or
+   Google Business Profile, paste the bucket and key into **Accounts → Media
+   bucket**. The key file isn't imported automatically.
 4. Delete `APP_KEY`, the network keys, `INSTAGRAM_CONFIG_ID`,
    `PINTEREST_API_BASE`, `GCS_BUCKET` and `GOOGLE_APPLICATION_CREDENTIALS`
    from `.env`, and `secrets/gcs-key.json`. Restart. The log warns while any

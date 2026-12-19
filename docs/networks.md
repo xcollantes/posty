@@ -14,6 +14,7 @@ Pick a guide:
 | [LinkedIn](linkedin.md)           | a LinkedIn Company Page (a placeholder works) |
 | [Pinterest](pinterest.md)         | a Pinterest business account                  |
 | [YouTube](youtube.md)             | a Google Cloud project                        |
+| [Google Business Profile](google-business.md) | Google's approval, and a verified profile |
 | [TikTok](tiktok.md)               | a TikTok account                              |
 | [DeviantArt](deviantart.md)       | a DeviantArt account with a verified email    |
 | [Fanvue](fanvue.md)               | a Fanvue creator account                      |
@@ -24,8 +25,8 @@ Pick a guide:
 | [Discord](#discord)               | a webhook, made in the channel's settings     |
 | [XenForo forums](#xenforo-forums) | your forum username and password              |
 
-Instagram, Threads and Facebook video also need the
-[media bucket](media-bucket.md).
+Instagram, Threads, Facebook video and photos on Google Business Profile also
+need the [media bucket](media-bucket.md).
 
 ## How every developer app works
 
@@ -62,6 +63,8 @@ API details in these guides were checked against each network's docs on
 
 Every network can have several accounts: click Connect again for each one.
 
+- **Google Business Profile**: one connect adds every location the login
+  manages. After adding a location, Connect again.
 - **YouTube, Instagram, TikTok, Mastodon**: Posty asks the network to show
   its login or account picker each time, so you can pick another account.
 - **X, LinkedIn, Pinterest, DeviantArt, Fanvue, Patreon, Threads**: these use

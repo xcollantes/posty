@@ -88,6 +88,41 @@ export function discordErrors(options: Options, media: unknown[]): string[] {
   return errors;
 }
 
+// --------------------------------------------------- Google Business Profile
+
+export const GOOGLE_BUSINESS_OPTIONS: OptionField[] = [
+  {
+    key: "button",
+    label: "Button",
+    type: "select",
+    default: "none",
+    choices: [
+      { value: "none", label: "None" },
+      { value: "BOOK", label: "Book" },
+      { value: "ORDER", label: "Order online" },
+      { value: "SHOP", label: "Buy" },
+      { value: "LEARN_MORE", label: "Learn more" },
+      { value: "SIGN_UP", label: "Sign up" },
+      { value: "CALL", label: "Call now" },
+    ],
+  },
+  { key: "buttonUrl", label: "Button link", type: "text", help: "For every button except Call now, which uses your profile's number." },
+];
+
+/** Rules the general limits don't cover. */
+export function googleBusinessErrors(options: Options, media: { width: number | null; height: number | null }[]): string[] {
+  const errors: string[] = [];
+  const { button = "none", buttonUrl = "" } = options;
+  const needsLink = button !== "none" && button !== "CALL";
+  if (needsLink && !isWebAddress(buttonUrl)) errors.push("Google Business Profile: Button link must be a web address");
+  if (button === "none" && buttonUrl.trim()) errors.push("Google Business Profile: pick a Button for the link");
+  // Google's guideline for photos on a profile.
+  if (media.some((m) => Math.min(m.width ?? 250, m.height ?? 250) < 250)) {
+    errors.push("Google Business Profile: photos must be at least 250 pixels on each side");
+  }
+  return errors;
+}
+
 // ---------------------------------------------------------------- DeviantArt
 
 const COMMAS = "Separate several with commas.";
