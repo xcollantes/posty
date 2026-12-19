@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { asc, eq } from "drizzle-orm";
 import { CircleAlert, CircleCheck, Info } from "lucide-react";
 import { Avatar } from "@/components/composer/Preview";
+import { NetworkLogo } from "@/components/NetworkLogo";
 import { Card, Page } from "@/components/ui";
 import { db, schema } from "@/lib/db";
 import { networks } from "@/lib/networks";
@@ -23,14 +24,25 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
   const moveTo = workspaces.filter((w) => w.workspaceId !== workspaceId);
   const workspaceName = workspaces.find((w) => w.workspaceId === workspaceId)?.name ?? "this workspace";
   const creds = new Map((await credentialStatus(workspaceId)).map((c) => [c.provider, c]));
-  const accounts = await db
+  const rows = await db
     .select()
     .from(schema.socialAccounts)
     .where(eq(schema.socialAccounts.workspaceId, workspaceId))
-    .orderBy(asc(schema.socialAccounts.network), asc(schema.socialAccounts.name));
+    .orderBy(asc(schema.socialAccounts.name));
+  // Same network order as the connect list below.
+  const accounts = NETWORK_IDS.flatMap((id) => rows.filter((a) => a.network === id));
   const fmt = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: user.timezone });
   const day = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: user.timezone });
   // Write-only: the page shows whether credentials are set, never their values.
+  const credentialForm = (provider: CredentialProvider) => (
+    <CredentialForm
+      workspaceId={workspaceId}
+      provider={provider}
+      label={provider === "gcs" ? "Media bucket" : NETWORKS[provider].label}
+      fields={CREDENTIALS[provider]}
+      isSet={creds.has(provider)}
+    />
+  );
   const credentials = (provider: CredentialProvider) => {
     const c = creds.get(provider);
     return (
@@ -41,13 +53,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
         </p>
         <details className="text-sm">
           <summary className="cursor-pointer font-semibold">{c ? "Change" : "Add"} app credentials</summary>
-          <CredentialForm
-            workspaceId={workspaceId}
-            provider={provider}
-            label={provider === "gcs" ? "Media bucket" : NETWORKS[provider].label}
-            fields={CREDENTIALS[provider]}
-            isSet={Boolean(c)}
-          />
+          {credentialForm(provider)}
         </details>
       </div>
     );
@@ -90,105 +96,120 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
           {accounts.length === 0 ? (
             <p className="hint p-5">{isOwner ? "None yet. Add one below." : "None yet. An owner can add them."}</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="data-table min-w-[600px] [&_td]:align-middle">
-                <thead>
-                  <tr>
-                    <th>Account</th>
-                    <th>Network</th>
-                    <th>Status</th>
-                    <th className="w-1">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {accounts.map((a) => {
-                    const info = NETWORKS[a.network as NetworkId];
-                    const expiring = !networks[a.network as NetworkId].refresh && a.expiresAt && a.expiresAt < soon;
-                    return (
-                      <tr key={a.socialAccountId}>
-                        <td>
-                          <div className="flex items-center gap-2.5">
-                            <Avatar account={{ avatar: a.avatar, name: a.name }} size={32} />
-                            <div className="leading-tight">
-                              <div className="font-semibold">{a.name}</div>
-                              {a.username && <div className="text-xs text-muted">{a.username}</div>}
-                            </div>
-                          </div>
-                        </td>
-                        <td>{info.label}</td>
-                        <td>
-                          {a.needsReconnect ? (
-                            <span className="chip bg-danger/12 text-danger">Reconnect needed</span>
-                          ) : expiring ? (
-                            <span className="chip bg-danger/12 text-danger">Expires {fmt.format(a.expiresAt!)}</span>
-                          ) : !a.isActive ? (
-                            <span className="chip bg-soft text-muted">Paused</span>
-                          ) : (
-                            <span className="chip bg-ok/12 text-ok">Active</span>
-                          )}
-                        </td>
-                        <td>
-                          {isOwner && (
-                            <AccountRowActions
-                              socialAccountId={a.socialAccountId}
-                              isActive={a.isActive}
-                              moveTo={moveTo}
-                              reconnectHref={
-                                info.connectKind === "oauth" && a.network !== "mastodon"
-                                  ? `/api/connect/${a.network}/start`
-                                  : null
-                              }
-                            />
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <ul className="divide-y divide-line">
+              {accounts.map((a) => {
+                const id = a.network as NetworkId;
+                const info = NETWORKS[id];
+                const expiring = !networks[id].refresh && a.expiresAt && a.expiresAt < soon;
+                return (
+                  <li key={a.socialAccountId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
+                    <NetworkLogo network={id} />
+                    <div className="min-w-0 grow basis-48 leading-tight">
+                      <p className="font-semibold">{info.label}</p>
+                      <div className="mt-1 flex items-center gap-1.5 text-sm text-muted">
+                        <Avatar account={{ avatar: a.avatar, name: a.name }} size={20} />
+                        <span className="min-w-0 break-words">
+                          {a.name}
+                          {a.username && ` · ${a.username}`}
+                        </span>
+                      </div>
+                    </div>
+                    {a.needsReconnect ? (
+                      <span className="chip bg-danger/12 text-danger">Reconnect needed</span>
+                    ) : expiring ? (
+                      <span className="chip bg-danger/12 text-danger">Expires {fmt.format(a.expiresAt!)}</span>
+                    ) : !a.isActive ? (
+                      <span className="chip bg-soft text-muted">Paused</span>
+                    ) : (
+                      <span className="chip bg-ok/12 text-ok">Active</span>
+                    )}
+                    {isOwner && (
+                      <div className="ml-auto sm:w-36">
+                        <AccountRowActions
+                          socialAccountId={a.socialAccountId}
+                          isActive={a.isActive}
+                          moveTo={moveTo}
+                          reconnectHref={
+                            info.connectKind === "oauth" && id !== "mastodon" ? `/api/connect/${id}/start` : null
+                          }
+                        />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </Card>
 
         {isOwner && (<>
         <Card
           title="Add an account"
+          flush
           hint={
             <>
-              Most networks need a developer app first: add its keys under App credentials, per workspace
-              (docs/networks.md has the steps). Bluesky, Mastodon, Telegram, Discord and XenForo forums don&apos;t.
+              Most networks need a developer app first: click Set up and add its keys, per workspace (docs/networks.md has
+              the steps). Bluesky, Mastodon, Telegram, Discord and XenForo forums don&apos;t.
               Connect again to add another account on the same network. X, LinkedIn, Pinterest, DeviantArt, Fanvue, Patreon and Threads
               use whichever account this browser is signed in to, so switch accounts there first. Facebook, YouTube
               and Google Business Profile add everything the login manages, so move any extras to their own workspace.
             </>
           }
         >
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="divide-y divide-line">
             {NETWORK_IDS.map((id) => {
               const info = NETWORKS[id];
               const connect = networks[id].connect;
               const needsApp = isCredentialProvider(id);
+              const needsSetup = needsApp && !creds.has(id);
+              const form =
+                connect.kind === "form" ? (
+                  <FormConnect network={id} fields={connect.fields} />
+                ) : connect.preFields ? (
+                  <OAuthPreForm network={id} fields={connect.preFields} />
+                ) : null;
+              const summary = (
+                <>
+                  <NetworkLogo network={id} />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">{info.label}</p>
+                    {info.warning && <p className="hint">{info.warning}</p>}
+                  </div>
+                </>
+              );
+              const redirectUri = connect.kind === "oauth" && (
+                <details className="text-xs text-muted">
+                  <summary className="cursor-pointer">Redirect URI</summary>
+                  <code className="break-all">{redirectUriFor(id)}</code>
+                </details>
+              );
               return (
-                <li key={id} className="space-y-2 rounded-xl border border-line p-4">
-                  <p className="font-semibold">{info.label}</p>
-                  {needsApp && !creds.has(id) ? null : connect.kind === "form" ? (
-                    <FormConnect network={id} fields={connect.fields} />
-                  ) : connect.preFields ? (
-                    <OAuthPreForm network={id} fields={connect.preFields} />
-                  ) : (
-                    <a href={`/api/connect/${id}/start`} className="btn">
-                      Connect
-                    </a>
-                  )}
-                  {info.warning && <p className="hint">{info.warning}</p>}
-                  {needsApp && credentials(id)}
-                  {connect.kind === "oauth" && (
-                    <details className="text-xs text-muted">
-                      <summary className="cursor-pointer">Redirect URI</summary>
-                      <code className="break-all">{redirectUriFor(id)}</code>
+                <li key={id} className="px-5 py-4">
+                  {needsSetup || form ? (
+                    // The row is the toggle, so its button opens the form below it.
+                    <details className="group">
+                      <summary className="flex cursor-pointer list-none items-center gap-4 [&::-webkit-details-marker]:hidden">
+                        {summary}
+                        <span className="btn group-open:bg-soft">{needsSetup ? "Set up" : "Connect"}</span>
+                      </summary>
+                      <div className="mt-4 space-y-3 sm:pl-14">
+                        {needsSetup ? credentialForm(id) : form}
+                        {redirectUri}
+                      </div>
                     </details>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-4">
+                        {summary}
+                        <a href={`/api/connect/${id}/start`} className="btn" aria-label={`Connect ${info.label}`}>
+                          Connect
+                        </a>
+                      </div>
+                      <div className="mt-2 space-y-2 sm:pl-14">
+                        {needsApp && credentials(id)}
+                        {redirectUri}
+                      </div>
+                    </>
                   )}
                 </li>
               );

@@ -40,7 +40,7 @@ export function FormConnect({ network, fields }: { network: string; fields: Fiel
               name={f.name}
               type={f.type ?? "text"}
               placeholder={f.placeholder}
-              className="input mt-1.5 w-48"
+              className="input mt-1.5 block w-48"
               autoComplete="off"
               required={!f.label.includes("optional")}
             />
@@ -69,7 +69,7 @@ export function OAuthPreForm({ network, fields }: { network: string; fields: Fie
       {fields.map((f) => (
         <label key={f.name} className="text-sm font-semibold">
           {f.label}
-          <input name={f.name} placeholder={f.placeholder} className="input mt-1.5 w-56" required />
+          <input name={f.name} placeholder={f.placeholder} className="input mt-1.5 block w-56" required />
         </label>
       ))}
       <button className="btn">Connect</button>
