@@ -464,6 +464,21 @@ describe.runIf(reachable)("MCP tools", () => {
     });
   });
 
+  it("sets, keeps and stops a repeat", async () => {
+    const { postId } = await ok("create_post", {
+      parts: [{ text: "mcp-test hi" }],
+      targets: [{ accountId: mastodon }],
+      repeat: { every: "month", until: "2099-12-31" },
+    });
+    const repeat = async () => (await ok("get_post", { postId })).repeat;
+    expect(await repeat()).toEqual({ every: "month", until: "2099-12-31" });
+    await ok("edit_post", { postId, parts: [{ text: "mcp-test changed" }] });
+    expect(await repeat()).toEqual({ every: "month", until: "2099-12-31" });
+    await ok("edit_post", { postId, repeat: null });
+    expect(await repeat()).toBeNull();
+    await refused("edit_post", { postId, repeat: { every: "hour" } }, /./);
+  });
+
   it("keeps a post waiting for approval waiting when it's edited", async () => {
     const { postId } = await ok("create_post", { parts: [{ text: "mcp-test hi" }], targets: [{ accountId: mastodon }] });
     const status = async () => (await ok("get_post", { postId })).status;

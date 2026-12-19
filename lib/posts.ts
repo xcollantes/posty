@@ -3,12 +3,13 @@ import { accessTo } from "@/lib/access";
 import { logActivity } from "@/lib/activity";
 import type { Actor, CurrentUser } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
-import type { PostContent, PostPart } from "@/lib/db/schema";
+import type { PostContent, PostPart, RepeatRule } from "@/lib/db/schema";
 import { appUrl } from "@/lib/env";
 import { loadMedia, unknownMedia } from "@/lib/media";
 import { NETWORKS, validatePart, type NetworkId } from "@/lib/networks/catalog";
 import { notify } from "@/lib/notify";
 import { nextFreeSlot } from "@/lib/queue";
+import { REPEATS } from "@/lib/repeat";
 
 export type TargetInput = {
   socialAccountId: string;
@@ -26,6 +27,8 @@ export type SavePostInput = {
   scheduledAt?: string | null;
   /** Ask for approval even when the user could publish it themselves. */
   submit?: boolean;
+  /** Leave out to keep what the post has; null stops it repeating. */
+  repeat?: { every: RepeatRule["every"]; until?: string | null } | null;
 };
 
 export type PostStatus = "draft" | "pending_approval" | "scheduled";
@@ -179,12 +182,26 @@ export async function savePostAs(user: Actor, input: SavePostInput): Promise<Act
       if (errors.length) return { ok: false, error: errors.join("\n") };
     }
 
+    if (input.repeat && (!(input.repeat.every in REPEATS) || (input.repeat.until && !/^\d{4}-\d\d-\d\d$/.test(input.repeat.until)))) {
+      return { ok: false, error: "Choose how often to repeat, and until which date" };
+    }
+    let repeatRule: RepeatRule | null | undefined = input.repeat && {
+      every: input.repeat.every,
+      until: input.repeat.until || null,
+      timezone: user.timezone,
+    };
+
     if (input.postId) {
       const [existing] = await db.select().from(schema.posts).where(eq(schema.posts.postId, input.postId));
       if (!existing) return { ok: false, error: "Post not found" };
       if (existing.workspaceId !== input.workspaceId) return { ok: false, error: "This post is in another workspace" };
       if (existing.status === "published" || existing.status === "partial") {
         return { ok: false, error: "This post already went out. Duplicate it to post again." };
+      }
+      // Reason: an edit shouldn't move a monthly post off its day, or to the editor's timezone.
+      const old = existing.repeatRule;
+      if (repeatRule && old) {
+        repeatRule = { ...repeatRule, timezone: old.timezone, ...(old.every === repeatRule.every && old.day ? { day: old.day } : {}) };
       }
     }
 
@@ -205,14 +222,14 @@ export async function savePostAs(user: Actor, input: SavePostInput): Promise<Act
       if (id) {
         await tx
           .update(schema.posts)
-          .set({ content, status, scheduledAt, updatedAt: new Date() })
+          .set({ content, status, scheduledAt, repeatRule, updatedAt: new Date() })
           .where(eq(schema.posts.postId, id));
         await tx.delete(schema.postTargets).where(eq(schema.postTargets.postId, id));
         await tx.delete(schema.postTags).where(eq(schema.postTags.postId, id));
       } else {
         const [row] = await tx
           .insert(schema.posts)
-          .values({ workspaceId: input.workspaceId, content, status, scheduledAt, createdBy: user.userId })
+          .values({ workspaceId: input.workspaceId, content, status, scheduledAt, repeatRule, createdBy: user.userId })
           .returning({ postId: schema.posts.postId });
         id = row.postId;
       }

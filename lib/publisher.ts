@@ -1,4 +1,4 @@
-import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { markReconnect, toAccount, withFreshToken } from "@/lib/accounts";
 import { db, schema } from "@/lib/db";
 import { appUrl } from "@/lib/env";
@@ -7,6 +7,9 @@ import { getNetwork } from "@/lib/networks";
 import { NetworkError } from "@/lib/networks/http";
 import type { PublishResult } from "@/lib/networks/types";
 import { notify } from "@/lib/notify";
+import { logActivity } from "@/lib/activity";
+import { validateTargets } from "@/lib/posts";
+import { nextRepeat } from "@/lib/repeat";
 
 const MAX_ATTEMPTS = 3;
 const STUCK_MINUTES = 15;
@@ -196,6 +199,74 @@ export async function failMissed() {
   const postIds = new Set(rows.map((r) => r.post_id));
   for (const id of postIds) await rollupPost(id);
   if (postIds.size) await notify(`Posty: ${postIds.size} scheduled post(s) missed their time while the worker was down`);
+}
+
+/**
+ * Add the next copy of each repeating post that's due, and move the rule onto
+ * it. Only the latest copy has the rule, so a retry can't start a second chain
+ * and deleting that copy stops it. It doesn't wait to see how the post did: one
+ * failure shouldn't end a series.
+ */
+export async function addRepeats() {
+  const { posts, postTargets, postTags, socialAccounts } = schema;
+  for (;;) {
+    const result = await db.transaction(async (tx) => {
+      const [post] = await tx
+        .select()
+        .from(posts)
+        .where(
+          and(
+            isNotNull(posts.repeatRule),
+            inArray(posts.status, ["scheduled", "published", "partial", "failed"]),
+            lte(posts.scheduledAt, sql`now()`),
+          ),
+        )
+        .limit(1)
+        .for("update", { skipLocked: true });
+      if (!post) return null;
+      await tx.update(posts).set({ repeatRule: null }).where(eq(posts.postId, post.postId));
+      const next = nextRepeat(post.scheduledAt!, post.repeatRule!);
+      if (!next) return {};
+      // Reason: an account moved since is another company's now.
+      const targets = (
+        await tx
+          .select({ target: postTargets })
+          .from(postTargets)
+          .innerJoin(socialAccounts, eq(socialAccounts.socialAccountId, postTargets.socialAccountId))
+          .where(and(eq(postTargets.postId, post.postId), eq(socialAccounts.workspaceId, post.workspaceId)))
+      ).map(({ target: t }) => ({ socialAccountId: t.socialAccountId, override: t.contentOverride ?? null, options: t.options }));
+      const problems = targets.length
+        ? await validateTargets(targets, post.content.parts, next.at)
+        : ["Its accounts are gone"];
+      const [copy] = await tx
+        .insert(posts)
+        .values({
+          workspaceId: post.workspaceId,
+          content: post.content,
+          createdBy: post.createdBy,
+          status: problems.length ? "draft" : "scheduled",
+          scheduledAt: next.at,
+          repeatRule: next.rule,
+        })
+        .returning({ postId: posts.postId });
+      if (targets.length) {
+        await tx.insert(postTargets).values(
+          targets.map(({ override, ...t }) => ({ ...t, postId: copy.postId, contentOverride: override })),
+        );
+      }
+      const tags = await tx.select({ tagId: postTags.tagId }).from(postTags).where(eq(postTags.postId, post.postId));
+      if (tags.length) await tx.insert(postTags).values(tags.map((t) => ({ ...t, postId: copy.postId })));
+      await logActivity({ workspaceId: post.workspaceId, userId: post.createdBy, action: "repeat", postId: copy.postId }, tx);
+      return { postId: copy.postId, problems };
+    });
+    if (!result) return;
+    if (result.problems?.length) {
+      await notify(
+        `Posty: a repeating post can't be scheduled again, so it's a draft: ${result.problems.join(" ")} ` +
+          `Fix it at ${appUrl()}/compose/${result.postId}`,
+      );
+    }
+  }
 }
 
 const DAY = 86_400_000;

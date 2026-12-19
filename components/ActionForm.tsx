@@ -34,7 +34,7 @@ export function ActionForm({
         <button className="btn-primary" disabled={pending}>
           {pending ? "Saving…" : submitLabel}
         </button>
-        {state?.error && <span role="alert" className="text-sm text-danger">{state.error}</span>}
+        {state?.error && <span role="alert" className="whitespace-pre-line text-sm text-danger">{state.error}</span>}
         {/* break-all: the ok message can carry a long sign-in link. */}
         {state?.ok && <span className="text-sm break-all text-ok">{state.ok}</span>}
       </div>

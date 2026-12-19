@@ -71,6 +71,10 @@ export type NetworkInfo = {
 
 const IMG = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
+/** The options a new post to this network starts with. */
+export const defaultOptions = (network: NetworkId): Record<string, string> =>
+  Object.fromEntries(NETWORKS[network].options.filter((f) => f.default).map((f) => [f.key, f.default!]));
+
 export const NETWORKS: Record<NetworkId, NetworkInfo> = {
   facebook: {
     id: "facebook",

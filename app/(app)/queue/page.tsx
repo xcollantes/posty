@@ -5,8 +5,10 @@ import { CalendarClock, X } from "lucide-react";
 import { addQueueSlot, deleteQueueSlot } from "@/app/actions/library";
 import { ActionForm } from "@/components/ActionForm";
 import { Card, Page } from "@/components/ui";
+import { bestTimes, publishedWithMetrics } from "@/lib/analytics";
 import { db, schema } from "@/lib/db";
 import { nextFreeSlot } from "@/lib/queue";
+import { daysFromNow } from "@/lib/time";
 import { requireWorkspace } from "@/lib/workspaces";
 
 export const metadata: Metadata = { title: "Queue" };
@@ -31,6 +33,12 @@ export default async function QueuePage() {
     .select({ at: schema.posts.scheduledAt })
     .from(schema.posts)
     .where(and(eq(schema.posts.workspaceId, workspaceId), isNotNull(schema.posts.scheduledAt), ne(schema.posts.status, "draft")));
+
+  // Posts from the last two days are left out: their numbers are still growing.
+  const best = bestTimes(
+    await publishedWithMetrics({ workspaceId, from: daysFromNow(-180), to: daysFromNow(-2) }),
+    user.timezone,
+  );
 
   // The next few free times, as "Add to queue" would hand them out.
   const upcoming: Date[] = [];
@@ -112,6 +120,36 @@ export default async function QueuePage() {
                 <input name="time" type="time" defaultValue="09:00" className="input mt-1.5" required />
               </label>
             </ActionForm>
+          </Card>
+
+          <Card title="Best times to post" hint="From likes, comments and shares in the last 6 months.">
+            {best.length === 0 ? (
+              <p className="hint">Not enough to go on yet. This needs 10 or so posts with numbers.</p>
+            ) : (
+              <ul className="space-y-3 text-sm">
+                {best.map((b) => {
+                  const when = `${DAYS[b.dayOfWeek]} ${fmtTime(b.time)}`;
+                  return (
+                    <li key={when} className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold">{when}</p>
+                        <p className="text-muted">
+                          {Math.round((b.score - 1) * 100)}% above usual, {b.posts} posts
+                        </p>
+                      </div>
+                      {slots.some((s) => s.dayOfWeek === b.dayOfWeek && s.time === b.time) ? (
+                        <span className="chip bg-soft text-muted">In your queue</span>
+                      ) : (
+                        <ActionForm action={addQueueSlot} submitLabel="Add" className="">
+                          <input type="hidden" name="day" value={b.dayOfWeek} />
+                          <input type="hidden" name="time" value={b.time} />
+                        </ActionForm>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </Card>
 
           <Card title="Next free times">

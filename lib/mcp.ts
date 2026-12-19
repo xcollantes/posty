@@ -68,6 +68,11 @@ const target = z.object({
   parts: z.array(part).min(1).optional().describe("Different text or media for just this account"),
 });
 type TargetArg = z.infer<typeof target>;
+const repeatArg = z
+  .object({ every: z.enum(["day", "week", "month"]), until: z.iso.date().optional().describe("The last date it may go out") })
+  .nullable()
+  .optional()
+  .describe("Post it again on this rhythm: each time it's due, the next copy is scheduled. null stops it");
 
 const toTargets = (targets: TargetArg[]): TargetInput[] =>
   targets.map((t) => ({
@@ -138,6 +143,7 @@ async function hydratePosts(posts: (typeof schema.posts.$inferSelect)[], include
     postId: p.postId,
     status: p.status,
     scheduledAt: p.scheduledAt?.toISOString() ?? null,
+    repeat: p.repeatRule && { every: p.repeatRule.every, until: p.repeatRule.until },
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
     parts: p.content.parts,
@@ -489,10 +495,11 @@ function registerPostTools(server: McpServer, user: Actor, scope: McpScope) {
         tags: tagNames.optional().describe("Tag names. New names are created"),
         mode: modes,
         scheduledAt: iso.optional().describe("ISO 8601 with a UTC offset"),
+        repeat: repeatArg,
         ideaId: z.uuid().optional(),
       }),
     },
-    async ({ workspaceId, parts, targets, tags, mode, scheduledAt, ideaId }) => {
+    async ({ workspaceId, parts, targets, tags, mode, scheduledAt, ideaId, repeat }) => {
       const idea = ideaId ? await ideaPostInput(ideaId) : null;
       if (ideaId && !idea) return fail("Idea not found");
       if (idea && idea.workspaceId !== workspaceId) return fail("That idea is in another workspace");
@@ -511,6 +518,7 @@ function registerPostTools(server: McpServer, user: Actor, scope: McpScope) {
         tagIds: tags ? await tagIdsFor(tags, workspaceId) : (idea?.tagIds ?? []),
         mode: nextMode,
         scheduledAt,
+        repeat,
       });
       if (ideaId && !("isError" in result)) await deleteIdea(ideaId);
       return result;
@@ -531,9 +539,10 @@ function registerPostTools(server: McpServer, user: Actor, scope: McpScope) {
         tags: tagNames.optional(),
         mode: modes,
         scheduledAt: iso.optional().describe("ISO 8601 with a UTC offset"),
+        repeat: repeatArg,
       }),
     },
-    async ({ postId, parts, targets, tags, mode, scheduledAt }) => {
+    async ({ postId, parts, targets, tags, mode, scheduledAt, repeat }) => {
       const post = await loadPost(postId);
       if (!post) return fail("Post not found");
       const problems = await targetProblems(targets ?? []);
@@ -556,6 +565,7 @@ function registerPostTools(server: McpServer, user: Actor, scope: McpScope) {
         mode: nextMode,
         scheduledAt: at,
         submit: waiting,
+        repeat,
       });
     },
   );
