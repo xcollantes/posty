@@ -20,23 +20,24 @@ import {
 } from "./options";
 import { PATREON_OPTIONS, patreonErrors } from "./patreonOptions";
 
+/** Most used networks first (roughly, by monthly users). Pages list them in this order. */
 export const NETWORK_IDS = [
   "facebook",
   "instagram",
-  "threads",
-  "x",
-  "linkedin",
-  "pinterest",
   "youtube",
-  "googlebusiness",
   "tiktok",
-  "deviantart",
-  "fanvue",
+  "telegram",
+  "pinterest",
+  "x",
+  "threads",
+  "linkedin",
+  "discord",
+  "googlebusiness",
   "patreon",
+  "deviantart",
   "bluesky",
   "mastodon",
-  "telegram",
-  "discord",
+  "fanvue",
   "xenforo",
 ] as const;
 export type NetworkId = (typeof NETWORK_IDS)[number];
