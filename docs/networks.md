@@ -1,8 +1,8 @@
 # Connecting networks
 
-Bluesky, Mastodon and XenForo forums connect from Posty's **Accounts** page
-in a minute.
-Every other network needs a developer app that you create once and own.
+Bluesky, Mastodon, Telegram and XenForo forums connect from Posty's
+**Accounts** page in a minute. Every other network needs a developer app that
+you create once and own.
 Pick a guide:
 
 | Network                           | You need                                      |
@@ -20,6 +20,7 @@ Pick a guide:
 | [Patreon](patreon.md)             | a Patreon creator page (reminders only)       |
 | [Bluesky](#bluesky)               | an app password                               |
 | [Mastodon](#mastodon)             | your instance's name                          |
+| [Telegram](#telegram)             | a bot, made in Telegram                       |
 | [XenForo forums](#xenforo-forums) | your forum username and password              |
 
 Instagram, Threads and Facebook video also need the
@@ -69,6 +70,7 @@ Every network can have several accounts: click Connect again for each one.
 - **Facebook**: one connect adds every Page you grant. To add Pages later,
   Connect again and select them in the dialog.
 - **Bluesky**: enter the other handle and its app password.
+- **Telegram**: enter the other channel. One bot can post to all of them.
 - In Meta **Development** mode, every extra Instagram or Threads account
   needs its own tester role on the app, the same way you added your first
   one ([Instagram](instagram.md), [Threads](threads.md)).
@@ -98,6 +100,30 @@ No keys needed.
 
 Character and media limits are read from your instance. Retries send an
 `Idempotency-Key`, so a retry never double-posts.
+
+## Telegram
+
+No developer app needed, only a bot, which is free. Posty posts to channels
+and groups as that bot.
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather), send `/newbot`
+   and answer its questions. Copy the token it gives you. Anyone with the
+   token controls the bot, so keep it private.
+2. Add the bot to your channel under **Administrators**, and leave **Post
+   Messages** on. In a group, add it as a member.
+3. In Posty, open **Accounts**. In the Telegram card, enter the token and the
+   channel's `@name`, then click **Connect**. For a private channel, copy the
+   link to any message in it and paste that instead. An invite link doesn't
+   work, because bots can't use them.
+
+Each post can go out without a sound, hide its link preview, cover its media
+until it's tapped, or block forwarding and saving.
+
+- Text can be 4,096 characters, or 1,024 with photos or videos.
+- Up to 10 photos and videos go out together as an album. A GIF has to be on
+  its own.
+- Videos and GIFs can be 50 MB. Bigger photos are shrunk to fit.
+- Analytics has no numbers for Telegram: bots can't read a post's views.
 
 ## XenForo forums
 

@@ -9,6 +9,8 @@ import {
   fanvueErrors,
   FIRST_COMMENT,
   listOf,
+  TELEGRAM_OPTIONS,
+  telegramErrors,
   X_OPTIONS,
   xErrors,
 } from "./options";
@@ -28,6 +30,7 @@ export const NETWORK_IDS = [
   "patreon",
   "bluesky",
   "mastodon",
+  "telegram",
   "xenforo",
 ] as const;
 export type NetworkId = (typeof NETWORK_IDS)[number];
@@ -368,6 +371,24 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
       FIRST_COMMENT,
     ],
   },
+  telegram: {
+    id: "telegram",
+    label: "Telegram",
+    maxChars: 4096,
+    // Reason: Telegram says "characters" but measures text in UTF-16 units,
+    // which is never less, so this can't let a post through that's too long.
+    count: (text) => text.length,
+    maxImages: 10,
+    maxVideos: 10,
+    mixedMedia: true,
+    requiresMedia: "none",
+    imageMimes: ["image/jpeg", "image/png", "image/gif"],
+    threads: false,
+    firstComment: false,
+    connectKind: "form",
+    options: TELEGRAM_OPTIONS,
+    warning: "Telegram takes 1,024 characters with photos or videos, and videos up to 50 MB.",
+  },
   xenforo: {
     id: "xenforo",
     label: "XenForo forum",
@@ -575,6 +596,7 @@ export function validatePart(
   if (id === "deviantart") errors.push(...deviantArtErrors(options, meta));
   if (id === "fanvue") errors.push(...fanvueErrors(options, part.media, at));
   if (id === "patreon") errors.push(...patreonErrors(options, meta));
+  if (id === "telegram") errors.push(...telegramErrors(part.text, part.media));
   if (id === "x" && first) errors.push(...xErrors(options, part.media));
   return [...new Set(errors)];
 }
