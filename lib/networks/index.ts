@@ -11,6 +11,7 @@ import { linkedin } from "./linkedin";
 import { mastodon } from "./mastodon";
 import { patreon } from "./patreon";
 import { pinterest } from "./pinterest";
+import { subscribestar } from "./subscribestar";
 import { telegram } from "./telegram";
 import { threads } from "./threads";
 import { tiktok } from "./tiktok";
@@ -31,6 +32,7 @@ export const networks: Record<NetworkId, Network> = {
   deviantart,
   fanvue,
   patreon,
+  subscribestar,
   bluesky,
   mastodon,
   telegram,

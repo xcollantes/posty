@@ -231,7 +231,7 @@ function registerPublishTools(server: McpServer, user: Actor, save: Save) {
       description:
         "Send a draft or scheduled post to its accounts now. This goes live on the networks and can't be undone from " +
         "here. Only use it when the user asked to post now. The worker picks it up within seconds: check with get_post. " +
-        "Accounts on networks with no posting API (Patreon) only get a reminder for the user to finish it there.",
+        "Accounts on networks with no posting API (Patreon, SubscribeStar) only get a reminder for the user to finish it there.",
       inputSchema: z.object({ postId: z.uuid() }),
       annotations: { ...DESTRUCTIVE, openWorldHint: true },
     },

@@ -18,7 +18,7 @@ import {
   X_OPTIONS,
   xErrors,
 } from "./options";
-import { PATREON_OPTIONS, patreonErrors } from "./patreonOptions";
+import { PATREON_OPTIONS, patreonErrors, SUBSCRIBESTAR_OPTIONS, subscribestarErrors } from "./byHandOptions";
 
 /** Most used networks first (roughly, by monthly users). Pages list them in this order. */
 export const NETWORK_IDS = [
@@ -38,6 +38,7 @@ export const NETWORK_IDS = [
   "bluesky",
   "mastodon",
   "fanvue",
+  "subscribestar",
   "xenforo",
 ] as const;
 export type NetworkId = (typeof NETWORK_IDS)[number];
@@ -354,6 +355,24 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
     options: PATREON_OPTIONS,
     warning: "Patreon has no way for apps to post. Posty reminds you when a post is due, and you paste it into Patreon.",
   },
+  subscribestar: {
+    id: "subscribestar",
+    label: "SubscribeStar",
+    // ponytail: sanity caps, as for Patreon.
+    maxChars: 50_000,
+    count: codePoints,
+    maxImages: 20,
+    maxVideos: 20,
+    mixedMedia: true,
+    requiresMedia: "none",
+    imageMimes: IMG,
+    threads: false,
+    firstComment: false,
+    connectKind: "form",
+    byHand: { url: "https://subscribestar.adult" },
+    options: SUBSCRIBESTAR_OPTIONS,
+    warning: "SubscribeStar bans apps that post for you. Posty reminds you when a post is due, and you paste it into SubscribeStar.",
+  },
   bluesky: {
     id: "bluesky",
     label: "Bluesky",
@@ -549,7 +568,7 @@ export const bareHost = (host: string) => host.replace(/^www\./, "");
 
 /** The parts of an account's meta safe to show. The rest can hold secrets. */
 export function safeMeta(meta: Record<string, unknown>): Record<string, unknown> {
-  const safe = ["boards", "galleries", "tiers", "collections", "maxChars", "maxMedia", "subscriptionType", "handle", "forumUrl"];
+  const safe = ["boards", "galleries", "tiers", "collections", "maxChars", "maxMedia", "subscriptionType", "handle", "forumUrl", "profileUrl"];
   return Object.fromEntries(Object.entries(meta).filter(([k]) => safe.includes(k)));
 }
 
@@ -641,6 +660,7 @@ export function validatePart(
   if (id === "deviantart") errors.push(...deviantArtErrors(options, meta));
   if (id === "fanvue") errors.push(...fanvueErrors(options, part.media, at));
   if (id === "patreon") errors.push(...patreonErrors(options, meta));
+  if (id === "subscribestar") errors.push(...subscribestarErrors(options, meta));
   if (id === "googlebusiness") errors.push(...googleBusinessErrors(options, part.media));
   if (id === "discord") errors.push(...discordErrors(options, part.media));
   if (id === "telegram") errors.push(...telegramErrors(part.text, part.media));

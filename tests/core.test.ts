@@ -259,6 +259,21 @@ describe("validation", () => {
       "Patreon: audience must be one of public, paid, tiers",
     ]);
   });
+  it("needs a SubscribeStar audience, and tiers only with Selected tiers", () => {
+    const meta = { tiers: [{ value: "Gold", label: "Gold" }] };
+    const ss = (options: Record<string, string>) => validatePart("subscribestar", { text: "hi", media: [] }, options, meta);
+    expect(ss({ audience: "public", tags: "art, sketch" })).toEqual([]);
+    expect(ss({ audience: "tiers", tiers: "Gold" })).toEqual([]);
+    expect(ss({})).toEqual(["SubscribeStar: Who can see it is required"]);
+    expect(ss({ audience: "tiers" })).toEqual(["SubscribeStar: pick at least one tier"]);
+    expect(ss({ audience: "tiers", tiers: "Gold,Old" })).toEqual(["SubscribeStar: choose tiers from this account's list"]);
+    expect(ss({ audience: "public", tiers: "Gold" })).toEqual([
+      "SubscribeStar: tiers need Who can see it set to Selected tiers",
+    ]);
+    expect(optionErrors("subscribestar", { audience: "paid" })).toEqual([
+      "SubscribeStar: audience must be one of public, tiers",
+    ]);
+  });
   it("reads Fanvue poll answers with their emoji", () => {
     expect(fanvueAnswers("🔥 Red\n\n Blue \n👩‍🎨Studio\n🇫🇷 France\n100%")).toEqual([
       { emoji: "🔥", text: "Red" },

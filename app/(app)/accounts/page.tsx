@@ -149,7 +149,7 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
           hint={
             <>
               Most networks need a developer app first: click Set up and add its keys, per workspace (docs/networks.md has
-              the steps). Bluesky, Mastodon, Telegram, Discord and XenForo forums don&apos;t.
+              the steps). Bluesky, Mastodon, Telegram, Discord, SubscribeStar and XenForo forums don&apos;t.
               Connect again to add another account on the same network. X, LinkedIn, Pinterest, DeviantArt, Fanvue, Patreon and Threads
               use whichever account this browser is signed in to, so switch accounts there first. Facebook, YouTube
               and Google Business Profile add everything the login manages, so move any extras to their own workspace.

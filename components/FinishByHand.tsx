@@ -12,7 +12,7 @@ interface FinishByHandProps {
   postTargetId: string;
   network: NetworkId;
   accountName: string;
-  /** The account's client-safe meta, for the names of its tiers. */
+  /** The account's client-safe meta, for its page and the names of its tiers. */
   meta: Record<string, unknown>;
   options: Record<string, string>;
   text: string;
@@ -23,6 +23,7 @@ interface FinishByHandProps {
 export function FinishByHand({ postTargetId, network, accountName, meta, options, text, media }: FinishByHandProps) {
   const [pending, start] = useTransition();
   const { label, byHand, options: fields } = NETWORKS[network];
+  const openUrl = typeof meta.profileUrl === "string" ? meta.profileUrl : byHand?.url;
   const set = fields.filter((f) => options[f.key]?.trim());
   const row = (f: OptionField) => (
     <Row
@@ -39,7 +40,7 @@ export function FinishByHand({ postTargetId, network, accountName, meta, options
       hint={`This post is due on ${accountName}. Copy it into ${label}, publish it there, then mark it as posted.`}
       aside={
         <div className="flex flex-wrap gap-2">
-          <a href={byHand?.url} target="_blank" rel="noreferrer" className="btn">
+          <a href={openUrl} target="_blank" rel="noreferrer" className="btn">
             <ExternalLink className="size-4" />
             Open {label}
           </a>
