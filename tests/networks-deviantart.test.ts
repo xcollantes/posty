@@ -162,6 +162,25 @@ describe("deviantart publish", () => {
     }
   });
 
+  it.each([
+    ["one\n\ntwo", "one\n\u00a0\ntwo"],
+    ["one\n\n\ntwo\nthree", "one\n\u00a0\n\u00a0\ntwo\nthree"],
+    ["one\n  \ntwo", "one\n\u00a0\ntwo"],
+    ["one\r\n\r\ntwo", "one\r\n\u00a0\ntwo"],
+    ["\none\n\n", "one"],
+    ["", ""],
+  ])("leaves no empty line in the description: %j", async (text, sent) => {
+    const calls = stubFetch([
+      [/\/stash\/submit$/, submitted],
+      [/\/stash\/publish$/, published],
+    ]);
+
+    await deviantart.publish(acct, { ...part, text }, ctx());
+
+    const upload = calls[0].init.body as FormData;
+    expect(upload.get("artist_comments")).toBe(sent);
+  });
+
   it("sends the mature level and AI label when set", async () => {
     const calls = stubFetch([
       [/\/stash\/submit$/, submitted],
