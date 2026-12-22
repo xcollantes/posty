@@ -406,7 +406,13 @@ export const deviantart: Network = {
 
     const upload = new FormData();
     upload.append("title", title);
-    upload.append("artist_comments", part.text);
+    // Reason: DeviantArt saves a blank line as an empty text node, and then its
+    // editor opens the post with "Invalid Input". A no-break space looks the
+    // same and opens fine.
+    upload.append(
+      "artist_comments",
+      part.text.trim().replace(/\n[^\S\n]*(?=\n)/g, "\n\u00a0"),
+    );
     for (const tag of deviantArtTags(o.tags)) upload.append("tags[]", tag);
     if (o.originalUrl?.trim()) {
       upload.append("original_url", o.originalUrl.trim());
