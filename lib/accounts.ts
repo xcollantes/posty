@@ -143,6 +143,14 @@ export async function moveAccountTo(socialAccountId: string, workspaceId: string
   });
 }
 
+/**
+ * Change only these keys of an account's meta. Reason: writing back a copy read
+ * earlier could restore a web session that was removed in the meantime.
+ */
+export const mergeMeta = (meta: Record<string, unknown>) =>
+  // ::text first, or postgres.js would encode the JSON a second time.
+  sql`${schema.socialAccounts.meta} || ${JSON.stringify(meta)}::text::jsonb`;
+
 async function applyTokens(tx: Pick<typeof db, "update">, row: Row, t: TokenSet) {
   const seal = (field: "access" | "refresh", token: string) =>
     sealToken(row.workspaceId, row.network, row.providerAccountId, field, token);
@@ -155,7 +163,7 @@ async function applyTokens(tx: Pick<typeof db, "update">, row: Row, t: TokenSet)
         : {}),
       expiresAt: t.expiresAt ?? null,
       tokenIssuedAt: new Date(),
-      meta: { ...row.meta, ...(t.meta ?? {}) },
+      ...(t.meta ? { meta: mergeMeta(t.meta) } : {}),
       needsReconnect: false,
     })
     .where(eq(schema.socialAccounts.socialAccountId, row.socialAccountId));

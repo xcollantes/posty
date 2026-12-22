@@ -37,7 +37,8 @@ const accounts = await import("@/app/actions/accounts");
 const workspaces = await import("@/app/actions/workspaces");
 const { activeWorkspaceId, listWorkspaces } = await import("@/lib/workspaces");
 const { claimDue } = await import("@/lib/publisher");
-const { decryptFor, tokenAad } = await import("@/lib/vault");
+const { decryptFor, encryptFor, tokenAad } = await import("@/lib/vault");
+const { networks } = await import("@/lib/networks");
 
 const reachable = await db.execute(sql`select 1`).then(() => true, () => false);
 const future = () => new Date(Date.now() + 86_400_000).toISOString();
@@ -223,8 +224,17 @@ describe.runIf(reachable)("access", () => {
     expect(saved).toEqual({ tiers: [], webSessionEnc: expect.stringMatching(/^v1\./), webSessionSavedAt: expect.any(String) });
     const aad = tokenAad("deviantart", providerAccountId, "web-session");
     expect(JSON.parse(await decryptFor(ws.a, aad, String(saved.webSessionEnc)))).toMatchObject([cookie]);
-    expect(await accounts.saveDeviantArtSession(id, null)).toEqual({});
-    expect(await meta()).toEqual({ tiers: [] });
+
+    // A refresh that read the account before the removal must not restore it.
+    vi.spyOn(networks.deviantart, "refresh").mockResolvedValue({ accessToken: "t" });
+    vi.spyOn(networks.deviantart, "refreshMeta").mockImplementation(async () => {
+      expect(await accounts.saveDeviantArtSession(id, null)).toEqual({});
+      return { tiers: ["new"] };
+    });
+    await db.update(schema.socialAccounts).set({ accessTokenEnc: await encryptFor(ws.a, tokenAad("deviantart", providerAccountId, "access"), "t") }).where(eq(schema.socialAccounts.socialAccountId, id));
+    expect(await accounts.refreshAccount(id)).toEqual({});
+    vi.restoreAllMocks();
+    expect(await meta()).toEqual({ tiers: ["new"] });
   });
 
   it("lets an owner change someone's role and workspaces, but not their own", async () => {

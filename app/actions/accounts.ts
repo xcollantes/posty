@@ -2,7 +2,7 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { moveAccountTo, saveConnected, toAccount, withFreshToken } from "@/lib/accounts";
+import { mergeMeta, moveAccountTo, saveConnected, toAccount, withFreshToken } from "@/lib/accounts";
 import { requireOwner, STEP_UP, stepUpFresh } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { networks } from "@/lib/networks";
@@ -65,7 +65,7 @@ export async function refreshAccount(socialAccountId: string): Promise<{ error?:
       const meta = await network.refreshMeta(acct);
       await db
         .update(schema.socialAccounts)
-        .set({ meta: { ...row.meta, ...meta } })
+        .set({ meta: mergeMeta(meta) })
         .where(eq(schema.socialAccounts.socialAccountId, socialAccountId));
     }
     revalidatePath("/accounts");
