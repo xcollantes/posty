@@ -1,7 +1,9 @@
 import { openAsBlob } from "node:fs";
 import path from "node:path";
 import { pkceChallenge } from "@/lib/crypto";
-import { appCreds } from "@/lib/vault";
+import { appUrl } from "@/lib/env";
+import { saveUpload } from "@/lib/media";
+import { appCreds, decryptFor, tokenAad } from "@/lib/vault";
 import { NETWORKS, optionErrors } from "./catalog";
 import {
   deviantArtErrors,
@@ -17,13 +19,15 @@ import {
   secondsFromNow,
   url,
 } from "./http";
-import type { Network, TokenSet } from "./types";
+import type { Account, Network, PublishResult, TokenSet } from "./types";
 
 const OAUTH = "https://www.deviantart.com/oauth2";
 const API = "https://www.deviantart.com/api/v1/oauth2";
 const SCOPES = "basic user browse stash publish";
 /** Starts the id of a draft left in Sta.sh, which isn't a deviation yet. */
 const DRAFT = "stash:";
+/** Starts the id of a tier post, which the API never gave us an id for. */
+const WEB = "web:";
 
 type Token = {
   access_token: string;
@@ -239,6 +243,80 @@ function publishForm(
   return form;
 }
 
+/** What the browser helper can't set, as the composer words it. */
+function unsupportedByHelper(o: Record<string, string>): string[] {
+  const checks: [string, boolean][] = [
+    ["deviation details", ["character", "object", "model", "artist", "location"].some((k) => o[k]?.trim())],
+    ["gallery folders", listOf(o.galleries).length > 0],
+    ["Featured", o.feature === "false"],
+    ["groups", Boolean(o.groups?.trim())],
+    ["display size", Boolean(o.size && o.size !== "0")],
+    ["watermark", o.watermark === "true"],
+    ["comments", o.allowComments === "false"],
+    ["free download", o.allowDownload === "true"],
+    ["license", Boolean(o.license && o.license !== "none")],
+  ];
+  return checks.filter(([, set]) => set).map(([label]) => label);
+}
+
+type HelperResult =
+  | { ok: true; url: string }
+  | { ok: false; reason: string; submitted: boolean; screenshot?: string };
+
+/**
+ * Have the sandboxed browser (browser/server.ts) limit a Sta.sh draft to its
+ * tiers and submit it. Never retried by itself, since it may have gone out.
+ * ponytail: Retry uploads a second draft. Reuse the first if that gets old.
+ */
+async function postToTiers(
+  acct: Account,
+  helper: string,
+  job: { itemid: number; title: string; tiers: string[] },
+  o: Record<string, string>,
+): Promise<PublishResult> {
+  const cookies = JSON.parse(
+    await decryptFor(
+      acct.workspaceId,
+      tokenAad("deviantart", acct.providerAccountId, "web-session"),
+      String(acct.meta.webSessionEnc),
+    ),
+  );
+  const result = await fetchJson<HelperResult>(`${helper}/tier-post`, {
+    method: "POST",
+    json: {
+      ...job,
+      cookies,
+      mature: o.mature || "none",
+      reasons: listOf(o.matureReasons),
+    },
+    // Five posts can be waiting, at 90 seconds each.
+    timeoutMs: 8 * 60_000,
+  }).catch((err: Error): HelperResult => ({
+    ok: false,
+    reason: `the browser helper didn't answer (${err.message})`,
+    submitted: true,
+  }));
+  if (result.ok) return { id: `${WEB}${result.url}`, url: result.url };
+
+  let shot = "";
+  if (result.screenshot) {
+    const saved = await saveUpload({
+      workspaceId: acct.workspaceId,
+      body: new Blob([Buffer.from(result.screenshot, "base64")]).stream(),
+      originalName: "deviantart-tier-post.jpg",
+      altText: "DeviantArt's page when the tier post stopped",
+    }).catch(() => null);
+    if (saved) shot = ` Screenshot: ${appUrl()}/media/${saved.fileName}`;
+  }
+  throw new NetworkError(
+    result.submitted
+      ? `DeviantArt: the tier post may have gone out: ${result.reason}. ` +
+          `Check DeviantArt before you retry.${shot}`
+      : `DeviantArt: saved as a private Sta.sh draft, but ${result.reason}. ` +
+          `Finish it on DeviantArt, or fix that and retry.${shot}`,
+  );
+}
+
 export const deviantart: Network = {
   id: "deviantart",
   info: NETWORKS.deviantart,
@@ -348,16 +426,25 @@ export const deviantart: Network = {
 
     if (subscribersOnly) {
       // Reason: the API has no way to post to a tier, and publishing would
-      // make the art public. The owner finishes it on DeviantArt.
+      // make the art public. The browser helper finishes it, or the owner.
       const labels = metaLabels(acct.meta, "tiers");
       const tiers = listOf(o.tiers).map((id) => labels.get(id) ?? id);
+      const helper = process.env.BROWSER_URL;
+      const byHand = unsupportedByHelper(o);
+      const canHelp = Boolean(helper && acct.meta.webSessionEnc);
+      if (helper && canHelp && !byHand.length) {
+        // The tier's own title, without the price tierChoices added.
+        const titles = tiers.map((t) => t.replace(/ \(\$[^()]*\)$/, ""));
+        return postToTiers(acct, helper, { itemid, title, tiers: titles }, o);
+      }
       return {
         id: `${DRAFT}${itemid}`,
         url: "https://www.deviantart.com/studio",
         note:
           "Not public yet: saved as a Sta.sh draft. Open it on DeviantArt, " +
           `choose "Your subscribers", pick ${tiers.join(", ")}, set the ` +
-          "mature, gallery and display options, then submit.",
+          "mature, gallery and display options, then submit." +
+          (canHelp ? ` Posty can't set these for tier posts: ${byHand.join(", ")}.` : ""),
       };
     }
 
@@ -376,7 +463,8 @@ export const deviantart: Network = {
   },
 
   async metrics(acct, id) {
-    if (id.startsWith(DRAFT)) return {};
+    // ponytail: no stats for tier posts. Look up their deviation id for them.
+    if (id.startsWith(DRAFT) || id.startsWith(WEB)) return {};
     const res = await call<{ metadata: { stats?: Stats }[] }>(
       url(`${API}/deviation/metadata`, {
         "deviationids[]": id,

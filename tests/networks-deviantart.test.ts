@@ -35,8 +35,18 @@ afterAll(() => rm(file, { force: true }));
 
 vi.mock("@/lib/vault", () => ({
   appCreds: async () => ({ clientId: "da-id", clientSecret: "da-secret" }),
+  decryptFor: async (_ws: string, aad: string, stored: string) => {
+    expect([aad, stored]).toEqual(["token:deviantart:123:web-session", "sealed"]);
+    return '[{"name":"auth"}]';
+  },
+  tokenAad: (...parts: string[]) => ["token", ...parts].join(":"),
 }));
-afterEach(() => vi.unstubAllGlobals());
+const saveUpload = vi.hoisted(() => vi.fn(async () => ({ fileName: "shot.jpg" })));
+vi.mock("@/lib/media", () => ({ saveUpload }));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 type Call = { url: string; init: RequestInit };
 
@@ -302,6 +312,64 @@ describe("deviantart publish", () => {
     expect(res.url).toBe("https://www.deviantart.com/studio");
     expect(res.note).toContain("Not public yet");
     expect(res.note).toContain("Gold ($5), Silver ($2)");
+  });
+
+  describe("with a saved session", () => {
+    const helped: Account = {
+      ...acct,
+      meta: { tiers: [{ value: "T1", label: "Gold ($5)" }], webSessionEnc: "sealed" },
+    };
+    const options = { audience: "subscribers", tiers: "T1", mature: "strict", matureReasons: "nudity" };
+    const post = (reply: () => Response, over = {}) => {
+      vi.stubEnv("BROWSER_URL", "http://browser:3000");
+      const calls = stubFetch([
+        [/\/stash\/submit$/, submitted],
+        [/^http:\/\/browser:3000\/tier-post$/, reply],
+      ]);
+      return { calls, res: deviantart.publish(helped, part, ctx({ ...options, ...over })) };
+    };
+
+    it("has the browser helper submit the draft to the tiers", async () => {
+      const url = "https://www.deviantart.com/me/art/my-art-1";
+      const { calls, res } = post(() => json({ ok: true, url }));
+      expect(await res).toEqual({ id: `web:${url}`, url });
+      expect(JSON.parse(String(calls[1].init.body))).toEqual({
+        itemid: 42,
+        title: "My art",
+        tiers: ["Gold"],
+        mature: "strict",
+        reasons: ["nudity"],
+        cookies: [{ name: "auth" }],
+      });
+      expect(await deviantart.metrics!(helped, `web:${url}`)).toEqual({});
+    });
+
+    it("fails without retrying when the helper stops", async () => {
+      const { res } = post(() =>
+        json({ ok: false, reason: "the form looked wrong", submitted: false, screenshot: "aGk=" }),
+      );
+      const err = (await res.catch((e) => e)) as NetworkError;
+      expect(err.message).toContain("private Sta.sh draft, but the form looked wrong");
+      expect(err.message).toContain("/media/shot.jpg");
+      expect(err.retryable).toBe(false);
+    });
+
+    it("says to check DeviantArt when it may have gone out", async () => {
+      for (const reply of [
+        () => json({ ok: false, reason: "no answer", submitted: true }),
+        () => new Response("down", { status: 503 }),
+      ]) {
+        const err = (await post(reply).res.catch((e) => e)) as NetworkError;
+        expect(err.message).toContain("may have gone out");
+        expect(err.retryable).toBe(false);
+      }
+    });
+
+    it("leaves a draft when the helper can't set an option", async () => {
+      const { calls, res } = post(() => json({}), { license: "by", watermark: "true" });
+      expect((await res).note).toContain("can't set these for tier posts: watermark, license");
+      expect(calls).toHaveLength(1);
+    });
   });
 
   it("refuses options that could make the wrong post public", async () => {
