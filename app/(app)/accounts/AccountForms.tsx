@@ -9,6 +9,7 @@ import {
   moveAccount,
   refreshAccount,
   saveCredentials,
+  saveDeviantArtSession,
   setAccountActive,
 } from "@/app/actions/accounts";
 import { ensureStepUp } from "@/components/StepUp";
@@ -170,6 +171,51 @@ export function AccountRowActions({
       )}
       {message && <p className="mt-1 max-w-xs text-xs text-danger">{message}</p>}
     </div>
+  );
+}
+
+/** The saved DeviantArt session that lets Posty finish tier posts. */
+export function TierPosts({ socialAccountId, savedAt }: { socialAccountId: string; savedAt: string | null }) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const save = (file: File | null) =>
+    start(async () => {
+      setError(null);
+      const confirmed = await ensureStepUp();
+      const res = confirmed.error ? confirmed : await saveDeviantArtSession(socialAccountId, file && (await file.text()));
+      setError(res.error ?? null);
+    });
+  return (
+    <details className="basis-full text-sm">
+      <summary className="cursor-pointer font-semibold">Tier posts: {savedAt ? `on since ${savedAt}` : "finish by hand"}</summary>
+      <p className="hint mt-1">
+        Upload a saved DeviantArt session and Posty can submit posts to your subscription tiers itself
+        (docs/deviantart.md has the steps). It&apos;s a login to your account, so delete the file afterwards.
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="font-semibold">
+          {savedAt ? "Replace the session" : "Session file"}
+          <input
+            type="file"
+            accept="application/json,.json"
+            className="input mt-1 block"
+            disabled={pending}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              // Cleared so the same file can be picked again after an error.
+              e.target.value = "";
+              if (file) save(file);
+            }}
+          />
+        </label>
+        {savedAt && (
+          <button type="button" className="danger-btn text-sm" disabled={pending} onClick={() => save(null)}>
+            Remove
+          </button>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-1 text-danger">{error}</p>}
+    </details>
   );
 }
 

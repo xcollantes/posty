@@ -47,7 +47,11 @@ export async function decryptFor(workspaceId: string, aad: string, stored: strin
   return open(await dekFor(workspaceId, q), stored, aad);
 }
 
-export const tokenAad = (network: string, providerAccountId: string, field: "access" | "refresh" | "app-password") =>
+export const tokenAad = (
+  network: string,
+  providerAccountId: string,
+  field: "access" | "refresh" | "app-password" | "web-session",
+) =>
   `token:${network}:${providerAccountId}:${field}`;
 
 const credAad = (provider: string) => `cred:${provider}`;

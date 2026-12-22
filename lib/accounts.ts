@@ -85,7 +85,14 @@ export async function saveConnected(network: string, accounts: ConnectedAccount[
       .values({ ...values, workspaceId })
       .onConflictDoUpdate({
         target: [schema.socialAccounts.network, schema.socialAccounts.providerAccountId],
-        set: values,
+        set: {
+          ...values,
+          // Reason: DeviantArt's saved session is uploaded apart from the
+          // connect flow, so a reconnect must not drop it.
+          meta: sql`excluded.meta || jsonb_strip_nulls(jsonb_build_object(
+            'webSessionEnc', ${schema.socialAccounts.meta}->'webSessionEnc',
+            'webSessionSavedAt', ${schema.socialAccounts.meta}->'webSessionSavedAt'))`,
+        },
         // Reason: if it moved since the check above, these tokens are sealed
         // with the wrong workspace's key. Leave that row alone.
         setWhere: eq(schema.socialAccounts.workspaceId, workspaceId),
@@ -101,7 +108,7 @@ export async function saveConnected(network: string, accounts: ConnectedAccount[
 /**
  * Move an account to another workspace. Refused while unpublished posts use it,
  * since a post can't target another workspace's account. Published and failed
- * posts stay where they were written. Its tokens and app password are sealed
+ * posts stay where they were written. Its tokens, app password and web session are sealed
  * with the old workspace's key and app, so they're deleted: reconnect it there.
  */
 export async function moveAccountTo(socialAccountId: string, workspaceId: string): Promise<{ error?: string }> {
@@ -129,7 +136,7 @@ export async function moveAccountTo(socialAccountId: string, workspaceId: string
         refreshTokenEnc: null,
         expiresAt: null,
         needsReconnect: true,
-        meta: sql`${schema.socialAccounts.meta} - 'appPasswordEnc'`,
+        meta: sql`${schema.socialAccounts.meta} - '{appPasswordEnc,webSessionEnc,webSessionSavedAt}'::text[]`,
       })
       .where(and(eq(schema.socialAccounts.socialAccountId, socialAccountId), ne(schema.socialAccounts.workspaceId, workspaceId)));
     return {};
