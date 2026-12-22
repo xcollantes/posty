@@ -38,6 +38,9 @@ days](docs/images/calendar.png)
   X, Threads, Bluesky and Mastodon, and a first comment.
 - **Network options**: Instagram feed, reel or story; Pinterest board;
   YouTube title and visibility; and more.
+- **DeviantArt tiers**: an optional [sandboxed
+  browser](docs/deviantart.md#posting-to-a-subscription-tier) finishes the
+  subscriber posts its API can't.
 - **Media checked before it goes out**: image counts, file types and
   Instagram aspect ratios, with alt text and a media library.
 - **Safe failures**: Posty never re-posts blindly. A failed post waits for

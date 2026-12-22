@@ -39,11 +39,37 @@ services:
       PUBLIC_MEDIA_URL: ${PUBLIC_MEDIA_URL:-http://localhost:3000}
       DATABASE_URL: postgres://posty:posty@db:5432/posty
       MEDIA_DIR: /data/media
+      BROWSER_URL: http://browser:3000
+    networks: [default, browser]
     volumes:
       - media:/data/media
     depends_on:
       app:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Sets the tier on DeviantArt posts (docs/deviantart.md). It holds no
+  # secrets, and only the worker can reach it. Chromium runs during a job only.
+  browser:
+    build: ./browser
+    image: posty-browser:latest
+    networks: [browser]
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    # Only opens the seccomp rule Chromium's own sandbox needs. The non-root
+    # user here never holds it.
+    cap_add: [SYS_CHROOT]
+    security_opt:
+      - no-new-privileges:true
+      # Playwright's profile: Docker's, plus the user namespaces it needs.
+      - seccomp:./browser/seccomp_profile.json
+    mem_limit: 1g
+    memswap_limit: 1g
+    shm_size: 256m
+    pids_limit: 256
+    cpus: 2
     restart: unless-stopped
 
   db:
@@ -59,6 +85,9 @@ services:
       interval: 2s
       retries: 30
     restart: unless-stopped
+
+networks:
+  browser:
 
 volumes:
   pgdata-local:

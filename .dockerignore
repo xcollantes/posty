@@ -1,4 +1,5 @@
 node_modules
+browser/node_modules
 .next
 dist
 # Only what next.config.ts needs to read the commit hash.

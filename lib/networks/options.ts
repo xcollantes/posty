@@ -136,16 +136,16 @@ export const DEVIANTART_OPTIONS: OptionField[] = [
     default: "everyone",
     choices: [
       { value: "everyone", label: "Everyone" },
-      { value: "subscribers", label: "Subscribers (finish on DeviantArt)" },
+      { value: "subscribers", label: "Subscribers" },
     ],
-    help: "DeviantArt's API can't post to a tier. Subscribers saves a private draft in Sta.sh, and you pick the tier and submit it there.",
+    help: "DeviantArt's API can't post to a tier. Subscribers saves a private draft in Sta.sh, which you finish there unless Tier posts is set up on the Accounts page.",
   },
   {
     key: "tiers",
     label: "Subscription tiers",
     type: "multi",
     choicesFromMeta: "tiers",
-    help: "Only for Subscribers. Posty reminds you which tiers to pick on DeviantArt.",
+    help: "Only for Subscribers.",
   },
   {
     key: "tags",

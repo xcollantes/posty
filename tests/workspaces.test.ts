@@ -231,6 +231,14 @@ describe.runIf(reachable)("workspaces", () => {
       await makeAccount(a, "mine");
       expect(await saveConnected("mastodon", [connected("mine")], a)).toMatchObject({ added: 0, refreshed: 1, elsewhere: 0 });
     });
+
+    it("keeps a saved web session when the account is reconnected", async () => {
+      const session = { webSessionEnc: "v1.s", webSessionSavedAt: "2026-12-21" };
+      const id = await makeAccount(a, "session", { ...session, old: true });
+      await saveConnected("mastodon", [{ ...connected("session"), meta: { tiers: [] } }], a);
+      const [row] = await db.select().from(schema.socialAccounts).where(eq(schema.socialAccounts.socialAccountId, id));
+      expect(row.meta).toEqual({ ...session, tiers: [] });
+    });
   });
 
   describe("moving an account", () => {
@@ -246,7 +254,12 @@ describe.runIf(reachable)("workspaces", () => {
     });
 
     it("deletes its tokens and app password, so it must be reconnected", async () => {
-      const id = await makeAccount(a, "sealed", { appPasswordEnc: "v1.x", handle: "me.bsky.social" });
+      const id = await makeAccount(a, "sealed", {
+        appPasswordEnc: "v1.x",
+        webSessionEnc: "v1.s",
+        webSessionSavedAt: "2026-12-21",
+        handle: "me.bsky.social",
+      });
       expect(await moveAccountTo(id, b)).toEqual({});
       const [row] = await db.select().from(schema.socialAccounts).where(eq(schema.socialAccounts.socialAccountId, id));
       expect(row).toMatchObject({

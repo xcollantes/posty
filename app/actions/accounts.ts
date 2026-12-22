@@ -1,13 +1,14 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { moveAccountTo, saveConnected, toAccount, withFreshToken } from "@/lib/accounts";
+import { mergeMeta, moveAccountTo, saveConnected, toAccount, withFreshToken } from "@/lib/accounts";
 import { requireOwner, STEP_UP, stepUpFresh } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { networks } from "@/lib/networks";
 import { isCredentialProvider, type NetworkId } from "@/lib/networks/catalog";
-import { buildCredential, deleteCredential, getCredential, saveCredential } from "@/lib/vault";
+import { parseSession } from "@/lib/networks/deviantartSession";
+import { buildCredential, deleteCredential, encryptFor, getCredential, saveCredential, tokenAad } from "@/lib/vault";
 import { activeWorkspaceId, listWorkspaces } from "@/lib/workspaces";
 
 export async function connectWithForm(networkId: string, values: Record<string, string>): Promise<{ error?: string }> {
@@ -64,7 +65,7 @@ export async function refreshAccount(socialAccountId: string): Promise<{ error?:
       const meta = await network.refreshMeta(acct);
       await db
         .update(schema.socialAccounts)
-        .set({ meta: { ...row.meta, ...meta } })
+        .set({ meta: mergeMeta(meta) })
         .where(eq(schema.socialAccounts.socialAccountId, socialAccountId));
     }
     revalidatePath("/accounts");
@@ -72,6 +73,37 @@ export async function refreshAccount(socialAccountId: string): Promise<{ error?:
   } catch (err) {
     return { error: (err as Error).message };
   }
+}
+
+/**
+ * Save the signed-in DeviantArt session that tier posts use, or remove it when
+ * `file` is null. It's a login, so it needs the same passkey check as app keys.
+ */
+export async function saveDeviantArtSession(socialAccountId: string, file: string | null): Promise<{ error?: string }> {
+  await requireOwner();
+  if (!(await stepUpFresh())) return { error: STEP_UP };
+  const a = schema.socialAccounts;
+  const [row] = await db
+    .select()
+    .from(a)
+    .where(and(eq(a.socialAccountId, socialAccountId), eq(a.network, "deviantart")));
+  if (!row) return { error: "Account not found" };
+  let meta = sql`${a.meta} - '{webSessionEnc,webSessionSavedAt}'::text[]`;
+  if (file !== null) {
+    const session = parseSession(String(file), row.username ?? row.name);
+    if ("error" in session) return session;
+    const aad = tokenAad("deviantart", row.providerAccountId, "web-session");
+    const sealed = await encryptFor(row.workspaceId, aad, JSON.stringify(session.cookies));
+    meta = sql`${a.meta} || jsonb_build_object(
+      'webSessionEnc', ${sealed}::text, 'webSessionSavedAt', ${new Date().toISOString()}::text)`;
+  }
+  // Reason: a session sealed with this workspace's key is no use if it just moved.
+  await db
+    .update(a)
+    .set({ meta })
+    .where(and(eq(a.socialAccountId, socialAccountId), eq(a.workspaceId, row.workspaceId)));
+  revalidatePath("/accounts");
+  return {};
 }
 
 type CredentialResult = { ok?: true; error?: string; stepUp?: true };

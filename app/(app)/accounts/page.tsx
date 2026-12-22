@@ -11,7 +11,7 @@ import { redirectUriFor } from "@/lib/oauth";
 import { daysFromNow } from "@/lib/time";
 import { credentialStatus } from "@/lib/vault";
 import { listWorkspaces, requireWorkspace } from "@/lib/workspaces";
-import { AccountRowActions, CredentialForm, FormConnect, OAuthPreForm } from "./AccountForms";
+import { AccountRowActions, CredentialForm, FormConnect, OAuthPreForm, TierPosts } from "./AccountForms";
 
 export const metadata: Metadata = { title: "Accounts" };
 
@@ -134,6 +134,14 @@ export default async function AccountsPage({ searchParams }: PageProps<"/account
                           }
                         />
                       </div>
+                    )}
+                    {isOwner && id === "deviantart" && (
+                      <TierPosts
+                        socialAccountId={a.socialAccountId}
+                        savedAt={
+                          typeof a.meta.webSessionSavedAt === "string" ? day.format(new Date(a.meta.webSessionSavedAt)) : null
+                        }
+                      />
                     )}
                   </li>
                 );

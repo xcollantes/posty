@@ -37,6 +37,8 @@ const accounts = await import("@/app/actions/accounts");
 const workspaces = await import("@/app/actions/workspaces");
 const { activeWorkspaceId, listWorkspaces } = await import("@/lib/workspaces");
 const { claimDue } = await import("@/lib/publisher");
+const { decryptFor, encryptFor, tokenAad } = await import("@/lib/vault");
+const { networks } = await import("@/lib/networks");
 
 const reachable = await db.execute(sql`select 1`).then(() => true, () => false);
 const future = () => new Date(Date.now() + 86_400_000).toISOString();
@@ -200,6 +202,39 @@ describe.runIf(reachable)("access", () => {
     ]) {
       await expect(call()).rejects.toThrow(/owner/);
     }
+  });
+
+  it("stores a DeviantArt session encrypted, for owners only", async () => {
+    const providerAccountId = `access-test-${crypto.randomUUID()}`;
+    const [{ id }] = await db
+      .insert(schema.socialAccounts)
+      .values({ workspaceId: ws.a, network: "deviantart", providerAccountId, name: "Me", username: "Me", meta: { tiers: [] } })
+      .returning({ id: schema.socialAccounts.socialAccountId });
+    const meta = async () =>
+      (await db.select().from(schema.socialAccounts).where(eq(schema.socialAccounts.socialAccountId, id)))[0].meta;
+    const cookie = { name: "userinfo", value: encodeURIComponent('x;{"username":"me"}'), domain: ".deviantart.com" };
+    const file = JSON.stringify({ cookies: [cookie] });
+
+    me = users.publisher;
+    await expect(accounts.saveDeviantArtSession(id, file)).rejects.toThrow("Only an owner");
+    me = users.owner;
+    expect(await accounts.saveDeviantArtSession(account, file)).toEqual({ error: "Account not found" });
+    expect(await accounts.saveDeviantArtSession(id, file)).toEqual({});
+    const saved = await meta();
+    expect(saved).toEqual({ tiers: [], webSessionEnc: expect.stringMatching(/^v1\./), webSessionSavedAt: expect.any(String) });
+    const aad = tokenAad("deviantart", providerAccountId, "web-session");
+    expect(JSON.parse(await decryptFor(ws.a, aad, String(saved.webSessionEnc)))).toMatchObject([cookie]);
+
+    // A refresh that read the account before the removal must not restore it.
+    vi.spyOn(networks.deviantart, "refresh").mockResolvedValue({ accessToken: "t" });
+    vi.spyOn(networks.deviantart, "refreshMeta").mockImplementation(async () => {
+      expect(await accounts.saveDeviantArtSession(id, null)).toEqual({});
+      return { tiers: ["new"] };
+    });
+    await db.update(schema.socialAccounts).set({ accessTokenEnc: await encryptFor(ws.a, tokenAad("deviantart", providerAccountId, "access"), "t") }).where(eq(schema.socialAccounts.socialAccountId, id));
+    expect(await accounts.refreshAccount(id)).toEqual({});
+    vi.restoreAllMocks();
+    expect(await meta()).toEqual({ tiers: ["new"] });
   });
 
   it("lets an owner change someone's role and workspaces, but not their own", async () => {
