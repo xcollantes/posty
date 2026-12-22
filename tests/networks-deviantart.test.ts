@@ -350,7 +350,8 @@ describe("deviantart publish", () => {
       );
       const err = (await res.catch((e) => e)) as NetworkError;
       expect(err.message).toContain("private Sta.sh draft, but the form looked wrong");
-      expect(err.message).toContain("/media/shot.jpg");
+      expect(err.message).toContain("A screenshot is in the media library.");
+      expect(err.message).not.toContain("shot.jpg");
       expect(err.retryable).toBe(false);
     });
 

@@ -149,7 +149,10 @@ async function run(job: Job): Promise<Result> {
           ? "DeviantArt didn't confirm it"
           : "the browser failed";
     if (!(err instanceof Stop)) console.log((err as Error).message);
-    const shot = await page?.screenshot({ type: "jpeg", quality: 60, timeout: 10_000 }).catch(() => undefined);
+    // The site header shows the account's name, balance and notifications.
+    const shot = await page
+      ?.screenshot({ type: "jpeg", quality: 60, timeout: 10_000, mask: [page.locator("header")] })
+      .catch(() => undefined);
     return { ok: false, reason, submitted, screenshot: shot?.toString("base64") };
   } finally {
     clearTimeout(timer);

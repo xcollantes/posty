@@ -1,7 +1,6 @@
 import { openAsBlob } from "node:fs";
 import path from "node:path";
 import { pkceChallenge } from "@/lib/crypto";
-import { appUrl } from "@/lib/env";
 import { saveUpload } from "@/lib/media";
 import { appCreds, decryptFor, tokenAad } from "@/lib/vault";
 import { NETWORKS, optionErrors } from "./catalog";
@@ -306,7 +305,9 @@ async function postToTiers(
       originalName: "deviantart-tier-post.jpg",
       altText: "DeviantArt's page when the tier post stopped",
     }).catch(() => null);
-    if (saved) shot = ` Screenshot: ${appUrl()}/media/${saved.fileName}`;
+    // Reason: no link. This text goes to the notification webhook, and /media
+    // links open without signing in.
+    if (saved) shot = " A screenshot is in the media library.";
   }
   throw new NetworkError(
     result.submitted
