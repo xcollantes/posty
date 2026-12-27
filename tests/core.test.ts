@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { bearerOk, keyFor, open, readKey, seal, sign, unsign } from "@/lib/crypto";
 import { MEDIA_NAME_RE, parseRange } from "@/lib/media";
 import { findFacets } from "@/lib/networks/bluesky";
-import { NETWORKS, optionErrors, safeMeta, validatePart, xenforoTarget } from "@/lib/networks/catalog";
+import { type MediaLike, NETWORKS, optionErrors, safeMeta, validatePart, xenforoTarget } from "@/lib/networks/catalog";
 import { fanvueAnswers, fanvueCents } from "@/lib/networks/options";
 import { nextFreeSlot } from "@/lib/queue";
 import { applyStyle, countWithUrls, graphemes, threadsCount, toPlain } from "@/lib/text";
@@ -155,7 +155,7 @@ describe("validation", () => {
     const da = (options: Record<string, string>, media = [img(100, 100)]) =>
       validatePart("deviantart", { text: "hi", media }, options);
     expect(da({ title: "Art", tags: "#art, my_tag" })).toEqual([]);
-    expect(da({ title: "Art" }, [])).toContain("DeviantArt: needs an image");
+    expect(da({ title: "Art" }, [])).toContain("DeviantArt: needs an image or video");
     expect(da({})).toContain("DeviantArt: Title is required");
     expect(da({ title: "a".repeat(51) })).toContain(
       "DeviantArt: title is over 50 characters",
@@ -163,6 +163,13 @@ describe("validation", () => {
     expect(da({ title: "Art", tags: "sci-fi" })).toContain(
       "DeviantArt: tags can use only letters, numbers and underscores",
     );
+  });
+  it("takes one image or one video on DeviantArt", () => {
+    const video = { kind: "video" as const, mime: "video/mp4", width: 1920, height: 1080 };
+    const da = (media: MediaLike[]) => validatePart("deviantart", { text: "hi", media }, { title: "Art" });
+    expect(da([video])).toEqual([]);
+    expect(da([video, video])).toEqual(["DeviantArt: at most 1 video"]);
+    expect(da([img(100, 100), video])).toEqual(["DeviantArt: can't mix images and video"]);
   });
   it("rejects a DeviantArt AI label that wouldn't be applied", () => {
     expect(optionErrors("deviantart", { aiGenerated: "yes" })).toEqual([

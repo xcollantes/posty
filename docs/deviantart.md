@@ -1,7 +1,7 @@
 # Connecting DeviantArt
 
-Posty publishes one image per post as a deviation, through a developer app
-that you own. The post's text becomes the description.
+Posty publishes one image or video per post as a deviation, through a
+developer app that you own. The post's text becomes the description.
 
 **Before you start:** your DeviantArt email address must be verified.
 
@@ -131,8 +131,14 @@ connect an account. Don't publish through Posty if you don't accept them.
 
 ## Limits
 
-- Every post needs exactly one JPEG, PNG or GIF. Text-only posts, several
-  images and video aren't supported.
+- Every post needs exactly one JPEG, PNG, GIF, MP4 or MOV. Text-only posts
+  and several files aren't supported.
+- **Video is untested.** DeviantArt's API docs don't say whether it accepts
+  video. Its help pages limit
+  [films](https://www.deviantartsupport.com/kb/en/article/how-do-i-submit-a-film)
+  to paid Core members, under 1 GB and 10 seconds to 12 minutes long. Posty
+  doesn't check any of that. An upload fails if it takes over 10 minutes, or 5
+  for a tier post.
 - A title is required, up to 50 characters.
 - Descriptions are capped at 5,000 characters in Posty.
 - Tags can use only letters, numbers and underscores.
@@ -164,3 +170,5 @@ detail. Publish a test post before relying on them.
   again.
 - **The post failed and an unused item appeared in Sta.sh**: the upload worked
   but publishing didn't. Delete the item if you don't want it.
+- **`Preview image required`**: DeviantArt wants a thumbnail, probably for a
+  video. Posty can't send one, so open the item in Sta.sh and submit it there.
