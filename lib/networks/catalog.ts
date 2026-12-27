@@ -68,7 +68,7 @@ export type NetworkInfo = {
   maxVideos: number;
   /** Images and a video in one post? */
   mixedMedia: boolean;
-  requiresMedia: "none" | "any" | "image" | "video";
+  requiresMedia: "none" | "any" | "video";
   imageMimes: string[];
   threads: boolean;
   firstComment: boolean;
@@ -310,9 +310,11 @@ export const NETWORKS: Record<NetworkId, NetworkInfo> = {
     maxChars: 5000,
     count: codePoints,
     maxImages: 1,
-    maxVideos: 0,
+    // ponytail: the API docs never mention video, so DeviantArt may refuse it.
+    // Set this back to 0 if it does.
+    maxVideos: 1,
     mixedMedia: false,
-    requiresMedia: "image",
+    requiresMedia: "any",
     imageMimes: ["image/jpeg", "image/png", "image/gif"],
     threads: false,
     firstComment: false,
@@ -619,7 +621,6 @@ export function validatePart(
   if (videos.length > n.maxVideos) errors.push(`${n.label}: at most ${n.maxVideos} video`);
   if (!n.mixedMedia && images.length && videos.length) errors.push(`${n.label}: can't mix images and video`);
   if (n.requiresMedia === "any" && !part.media.length) errors.push(`${n.label}: needs an image or video`);
-  if (n.requiresMedia === "image" && !images.length) errors.push(`${n.label}: needs an image`);
   if (n.requiresMedia === "video" && !videos.length) errors.push(`${n.label}: needs a video`);
   if (n.imageMimes.length && images.some((m) => !n.imageMimes.includes(m.mime) && id !== "instagram")) {
     errors.push(`${n.label}: unsupported image type`);

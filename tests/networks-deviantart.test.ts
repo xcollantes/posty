@@ -162,6 +162,24 @@ describe("deviantart publish", () => {
     }
   });
 
+  it("uploads a video the same way", async () => {
+    const calls = stubFetch([
+      [/\/stash\/submit$/, submitted],
+      [/\/stash\/publish$/, published],
+    ]);
+    const video: MediaItem = { ...image, kind: "video", mime: "video/mp4" };
+
+    const res = await deviantart.publish(
+      acct,
+      { text: "A film", media: [video] },
+      ctx(),
+    );
+
+    expect(res.id).toBe("DEV-1");
+    const upload = calls[0].init.body as FormData;
+    expect((upload.get("file") as File).type).toBe("video/mp4");
+  });
+
   it("sends the mature level and AI label when set", async () => {
     const calls = stubFetch([
       [/\/stash\/submit$/, submitted],
@@ -435,12 +453,12 @@ describe("deviantart publish", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("needs an image and a title before calling the API", async () => {
+  it("needs media and a title before calling the API", async () => {
     const calls = stubFetch([]);
 
     await expect(
       deviantart.publish(acct, { text: "hi", media: [] }, ctx()),
-    ).rejects.toThrow("DeviantArt needs an image");
+    ).rejects.toThrow("DeviantArt needs an image or video");
     await expect(
       deviantart.publish(acct, part, ctx({ title: "  " })),
     ).rejects.toThrow("DeviantArt needs a title");

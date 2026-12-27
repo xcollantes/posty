@@ -388,9 +388,9 @@ export const deviantart: Network = {
 
   async publish(acct, part, ctx) {
     const o = ctx.options;
-    const image = part.media.find((m) => m.kind === "image");
+    const [media] = part.media;
     const title = o.title?.trim();
-    if (!image) throw new NetworkError("DeviantArt needs an image");
+    if (!media) throw new NetworkError("DeviantArt needs an image or video");
     if (!title) throw new NetworkError("DeviantArt needs a title");
     // Reason: a mistyped audience must fail here, not go out to everyone.
     const [problem] = [
@@ -415,14 +415,16 @@ export const deviantart: Network = {
     if (o.noAi === "true") upload.append("noai", "true");
     upload.append(
       "file",
-      await openAsBlob(image.path, { type: image.mime }),
-      path.basename(image.path),
+      await openAsBlob(media.path, { type: media.mime }),
+      path.basename(media.path),
     );
     const { itemid } = await call<{ itemid: number }>(`${API}/stash/submit`, {
       method: "POST",
       bearer: acct.accessToken,
       body: upload,
-      timeoutMs: 5 * 60_000,
+      // Reason: the browser helper can take 8 more minutes, and the worker
+      // fails anything still publishing after 15.
+      timeoutMs: (subscribersOnly ? 5 : 10) * 60_000,
     });
 
     if (subscribersOnly) {
