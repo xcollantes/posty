@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, asc, count, desc, eq, exists, ilike, inArray, sql, type SQL } from "drizzle-orm";
-import { ExternalLink, ImageIcon, Inbox, MessagesSquare, Repeat, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink, ImageIcon, Inbox, MessagesSquare, Repeat, Search } from "lucide-react";
 import { rowToMedia } from "@/components/composer/media";
 import { Page } from "@/components/ui";
 import { db, schema } from "@/lib/db";
@@ -39,6 +39,16 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const accountFilter = typeof sp.account === "string" ? sp.account : "";
   const tagFilter = typeof sp.tag === "string" ? sp.tag : "";
+  // Upcoming posts start with the soonest, everything else with the newest.
+  const defaultSort = tab === "scheduled" || tab === "approval" ? "asc" : "desc";
+  const sort = sp.sort === "asc" || sp.sort === "desc" ? sp.sort : defaultSort;
+  const sortHref = `/posts?${new URLSearchParams({
+    status: tab,
+    ...(q && { q }),
+    ...(accountFilter && { account: accountFilter }),
+    ...(tagFilter && { tag: tagFilter }),
+    sort: sort === "asc" ? "desc" : "asc",
+  })}`;
 
   const filters: (SQL | undefined)[] = [
     eq(schema.posts.workspaceId, workspaceId),
@@ -73,7 +83,11 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
       .select()
       .from(schema.posts)
       .where(and(...filters))
-      .orderBy(tab === "scheduled" || tab === "approval" ? asc(schema.posts.scheduledAt) : desc(schema.posts.updatedAt))
+      // Posts with no date go last either way, in order of when they were edited.
+      .orderBy(
+        sql`${sort === "asc" ? asc(schema.posts.scheduledAt) : desc(schema.posts.scheduledAt)} nulls last`,
+        sort === "asc" ? asc(schema.posts.updatedAt) : desc(schema.posts.updatedAt),
+      )
       .limit(100),
     // Reason: every workspace's, so old posts on an account that has moved keep its name.
     db.select().from(schema.socialAccounts).orderBy(asc(schema.socialAccounts.name)),
@@ -137,6 +151,7 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
 
           <form className="flex flex-wrap items-center gap-2 lg:ml-auto" action="/posts">
             <input type="hidden" name="status" value={tab} />
+            <input type="hidden" name="sort" value={sort} />
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
               <input name="q" defaultValue={q} placeholder="Search" aria-label="Search post text" className="input w-52 pl-9" />
@@ -161,7 +176,7 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
             )}
             <button className="btn">Filter</button>
             {filtered && (
-              <Link href={`/posts?status=${tab}`} className="text-sm font-semibold">
+              <Link href={`/posts?status=${tab}&sort=${sort}`} className="text-sm font-semibold">
                 Clear
               </Link>
             )}
@@ -183,12 +198,21 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
         ) : (
           // On phones each row stacks into a block instead of scrolling sideways.
           <table className="data-table max-sm:block">
-            <thead className="max-sm:hidden">
-              <tr>
-                <th className="w-40">{tab === "scheduled" ? "When" : "Date"}</th>
-                <th>Post</th>
-                <th className="w-72">Accounts</th>
-                <th className="w-1">
+            <thead className="max-sm:block">
+              <tr className="max-sm:block">
+                <th className="w-40 max-sm:block max-sm:w-auto" aria-sort={sort === "asc" ? "ascending" : "descending"}>
+                  <Link
+                    href={sortHref}
+                    className="inline-flex items-center gap-1 text-muted hover:text-fg"
+                    title={sort === "asc" ? "Show latest first" : "Show earliest first"}
+                  >
+                    {tab === "scheduled" ? "When" : "Date"}
+                    {sort === "asc" ? <ArrowUp className="size-3.5" /> : <ArrowDown className="size-3.5" />}
+                  </Link>
+                </th>
+                <th className="max-sm:hidden">Post</th>
+                <th className="w-72 max-sm:hidden">Accounts</th>
+                <th className="w-1 max-sm:hidden">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
@@ -217,6 +241,7 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
                       ) : (
                         <span className="font-normal text-muted">
                           {post.status === "pending_approval" ? "When approved" : "No date"}
+                          <span className="block text-xs">Edited {fmt.format(post.updatedAt)}</span>
                         </span>
                       )}
                     </td>
